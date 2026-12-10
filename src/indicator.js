@@ -189,8 +189,8 @@ class IslandsDots extends St.BoxLayout {
 });
 
 export class Indicator {
-    constructor({ getFocusedState }) {
-        this._getFocusedState = getFocusedState;
+    constructor({ getPointerState }) {
+        this._getPointerState = getPointerState;
         this._dots = null;
         this._nativeDots = null;
         this._signals = [];
@@ -201,11 +201,8 @@ export class Indicator {
 
         this._connect(this._nativeAdjustment, 'notify::value', () => this.sync());
         this._connect(this._nativeAdjustment, 'notify::upper', () => this.sync());
-        this._connect(global.display, 'notify::focus-window', () => this.sync());
 
-        // Pointer motion over client windows never reaches the shell stage, so a
-        // signal is not an option here: poll the compositor-side monitor index.
-        // 100ms is imperceptible and cheap.
+        // Pointer motion over client windows never reaches the shell stage.
         this._pointerMonitor = global.display.get_current_monitor();
         this._pointerTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
             const index = global.display.get_current_monitor();
@@ -226,14 +223,14 @@ export class Indicator {
         if (!this._dots)
             return;
 
-        // A swipe in progress wins, or focus and workspace signals would snap the dots mid-gesture.
+        // A swipe in progress wins so pointer and workspace changes cannot snap the dots mid-gesture.
         if (this._preview) {
             const { state, value } = this._preview;
             this._dots.set(state.size, value);
             return;
         }
 
-        const state = this._getFocusedState();
+        const state = this._getPointerState();
 
         if (state)
             this._dots.set(state.size, state.activeIndex);
@@ -293,7 +290,7 @@ export class Indicator {
         this._nativeDots = null;
 
         this._nativeAdjustment = null;
-        this._getFocusedState = null;
+        this._getPointerState = null;
     }
 
     _connect(object, signal, callback) {

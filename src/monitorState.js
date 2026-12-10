@@ -231,7 +231,7 @@ export class MonitorState {
         return true;
     }
 
-    moveWindowTo(window, index) {
+    moveWindowTo(window, index, { animate = true } = {}) {
         trace('MonitorState.moveWindowTo', this.connector, describeWindow(window),
             `to=${index + 1}`, `size=${this.size}`);
         if (index < 0 || index >= this.size)
@@ -248,9 +248,9 @@ export class MonitorState {
         this.rememberApp(window, index);
 
         if (index === this.activeIndex)
-            show(window);
+            show(window, { animate });
         else
-            hide(window);
+            hide(window, { animate });
 
         this._reconcileEmpties();
 
@@ -430,7 +430,6 @@ export class Registry {
         this._dynamic = dynamic;
         this._states = new Map();
 
-        this._heldFocus = null;
 
         // Kept, not applied once: a monitor plugged in later must get its saved arrangement too.
         this._saved = saved;
@@ -531,16 +530,6 @@ export class Registry {
         }
     }
 
-    get heldFocus() {
-        return this._heldFocus;
-    }
-
-    // Keeps shortcuts on this monitor after it switched to an empty workspace and focus was unset.
-    holdFocus(connector) {
-        trace('holdFocus', connector ?? 'none');
-        this._heldFocus = connector;
-    }
-
     ensureConnector(connector) {
         if (!this._states.has(connector))
             this._createState(connector);
@@ -569,31 +558,13 @@ export class Registry {
         return this.forConnector(connectorOf(index));
     }
 
-    // Focus decides, with the pointer as the tie-breaker: shortcuts should act on
-    // the monitor you are looking at, even when its active workspace is empty.
-    // The pointer decides, including on the primary: that is what makes Super+N
-    // feel like it belongs to the monitor you are looking at.
-    forFocusedMonitor() {
-        const index = focusedMonitorIndex();
-        const primary = Main.layoutManager.primaryIndex;
-
-        if (index < 0 || index === primary)
-            return null;
-
-        if (!Main.layoutManager.monitors[index])
-            return null;
-
-        return this.forConnector(connectorOf(index));
-    }
-
-    // The pointer decides here: wheel input comes from the mouse, unlike shortcuts.
     forPointerMonitor() {
         return this.forMonitorIndex(global.display.get_current_monitor());
     }
 
     describeFocusTarget() {
         const focused = global.display.focus_window;
-        const index = focusedMonitorIndex();
+        const index = global.display.get_current_monitor();
         const primary = Main.layoutManager.primaryIndex;
 
         return `pointer -> monitor ${index}` +
@@ -607,9 +578,6 @@ export class Registry {
             if (!live.has(connector))
                 state.detach();
         }
-
-        if (this._heldFocus && !live.has(this._heldFocus))
-            this._heldFocus = null;
     }
 
     // Groups alone are not enough: a tagged window may sit in no group (see restoreOrphans).
@@ -671,10 +639,4 @@ export function monitorIndexOf(connector) {
 
 function clamp(value, min, max) {
     return Math.min(Math.max(value, min), Math.max(min, max));
-}
-
-export function focusedMonitorIndex() {
-    // The pointer always decides. Keyboard shortcuts should act on the monitor
-    // under the cursor; a window parked on another monitor must not steal them.
-    return global.display.get_current_monitor();
 }

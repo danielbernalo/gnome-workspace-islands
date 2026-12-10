@@ -70,45 +70,45 @@
 
     <key name="switch-next" type="as">
       <default><![CDATA[['<Super><Alt>Right']]]></default>
-      <summary>Next virtual workspace on the focused monitor</summary>
+      <summary>Next virtual workspace on the monitor under the pointer</summary>
     </key>
 
     <key name="switch-prev" type="as">
       <default><![CDATA[['<Super><Alt>Left']]]></default>
-      <summary>Previous virtual workspace on the focused monitor</summary>
+      <summary>Previous virtual workspace on the monitor under the pointer</summary>
     </key>
 
     <key name="switch-to-1" type="as">
       <default><![CDATA[['<Super><Alt>1']]]></default>
-      <summary>Switch the focused monitor to virtual workspace 1</summary>
+      <summary>Switch to workspace 1 on the monitor under the pointer</summary>
     </key>
     <key name="switch-to-2" type="as">
       <default><![CDATA[['<Super><Alt>2']]]></default>
-      <summary>Switch the focused monitor to virtual workspace 2</summary>
+      <summary>Switch to workspace 2 on the monitor under the pointer</summary>
     </key>
     <key name="switch-to-3" type="as">
       <default><![CDATA[['<Super><Alt>3']]]></default>
-      <summary>Switch the focused monitor to virtual workspace 3</summary>
+      <summary>Switch to workspace 3 on the monitor under the pointer</summary>
     </key>
     <key name="switch-to-4" type="as">
       <default><![CDATA[['<Super><Alt>4']]]></default>
-      <summary>Switch the focused monitor to virtual workspace 4</summary>
+      <summary>Switch to workspace 4 on the monitor under the pointer</summary>
     </key>
     <key name="switch-to-5" type="as">
       <default><![CDATA[[]]]></default>
-      <summary>Switch the focused monitor to virtual workspace 5</summary>
+      <summary>Switch to workspace 5 on the monitor under the pointer</summary>
     </key>
     <key name="switch-to-6" type="as">
       <default><![CDATA[[]]]></default>
-      <summary>Switch the focused monitor to virtual workspace 6</summary>
+      <summary>Switch to workspace 6 on the monitor under the pointer</summary>
     </key>
     <key name="switch-to-7" type="as">
       <default><![CDATA[[]]]></default>
-      <summary>Switch the focused monitor to virtual workspace 7</summary>
+      <summary>Switch to workspace 7 on the monitor under the pointer</summary>
     </key>
     <key name="switch-to-8" type="as">
       <default><![CDATA[[]]]></default>
-      <summary>Switch the focused monitor to virtual workspace 8</summary>
+      <summary>Switch to workspace 8 on the monitor under the pointer</summary>
     </key>
 
     <key name="move-window-to-next" type="as">
@@ -123,35 +123,35 @@
 
     <key name="move-window-to-1" type="as">
       <default><![CDATA[['<Super><Shift>1']]]></default>
-      <summary>Move the focused window to virtual workspace 1 on its monitor</summary>
+      <summary>Move the focused window to workspace 1 on its monitor and follow it</summary>
     </key>
     <key name="move-window-to-2" type="as">
       <default><![CDATA[['<Super><Shift>2']]]></default>
-      <summary>Move the focused window to virtual workspace 2 on its monitor</summary>
+      <summary>Move the focused window to workspace 2 on its monitor and follow it</summary>
     </key>
     <key name="move-window-to-3" type="as">
       <default><![CDATA[['<Super><Shift>3']]]></default>
-      <summary>Move the focused window to virtual workspace 3 on its monitor</summary>
+      <summary>Move the focused window to workspace 3 on its monitor and follow it</summary>
     </key>
     <key name="move-window-to-4" type="as">
       <default><![CDATA[['<Super><Shift>4']]]></default>
-      <summary>Move the focused window to virtual workspace 4 on its monitor</summary>
+      <summary>Move the focused window to workspace 4 on its monitor and follow it</summary>
     </key>
     <key name="move-window-to-5" type="as">
       <default><![CDATA[[]]]></default>
-      <summary>Move the focused window to virtual workspace 5 on its monitor</summary>
+      <summary>Move the focused window to workspace 5 on its monitor and follow it</summary>
     </key>
     <key name="move-window-to-6" type="as">
       <default><![CDATA[[]]]></default>
-      <summary>Move the focused window to virtual workspace 6 on its monitor</summary>
+      <summary>Move the focused window to workspace 6 on its monitor and follow it</summary>
     </key>
     <key name="move-window-to-7" type="as">
       <default><![CDATA[[]]]></default>
-      <summary>Move the focused window to virtual workspace 7 on its monitor</summary>
+      <summary>Move the focused window to workspace 7 on its monitor and follow it</summary>
     </key>
     <key name="move-window-to-8" type="as">
       <default><![CDATA[[]]]></default>
-      <summary>Move the focused window to virtual workspace 8 on its monitor</summary>
+      <summary>Move the focused window to workspace 8 on its monitor and follow it</summary>
     </key>
 
   </schema>

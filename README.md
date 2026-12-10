@@ -81,9 +81,7 @@ If it says `ERROR`, open the Extensions app — it shows the failure with a stac
 
 ## Using it
 
-Everything acts on **the monitor holding the focused window**. On the primary monitor the shortcuts do nothing on purpose: GNOME's own workspaces already cover it, and hijacking them would break what already works.
-
-Switching keeps you on that monitor: focus goes to the top window of the workspace you land on, as it does on a native switch. Land on an empty one and the next shortcut still acts on the same monitor until you click something else.
+Workspace switching shortcuts target **the monitor under the pointer**, even when the workspace is empty or the focused window is on another monitor. Move shortcuts use the monitor containing the focused window.
 
 Only ordinary application windows move between virtual workspaces — the ones GNOME can minimize. Dialogs ride along with the window they belong to; a dialog with no parent, a dock, the desktop-icons window and anything else that cannot be minimized stays on screen on every workspace of its monitor.
 
@@ -91,13 +89,16 @@ Only ordinary application windows move between virtual workspaces — the ones G
 
 | Shortcut | Action |
 | --- | --- |
-| `Super+Alt+1…4` | Switch to virtual workspace N |
+| `Super+Alt+1…4` | Switch to workspace N under the pointer |
+| `Super+Shift+1…4` | Move the focused window to workspace N on its monitor and follow it |
 | `Super+Alt+←` / `→` | Previous / next virtual workspace |
-| `Super+Alt+Shift+←` / `→` | Move the focused window to the previous / next workspace |
+| `Super+Alt+Shift+←` / `→` | Move the focused window to the previous / next virtual workspace and stay on the current workspace |
 
-All of them are rebindable in preferences.
+The numbered shortcuts use native workspaces on the primary monitor and virtual workspaces on secondary monitors. You can switch by number from the desktop or Activities overview.
 
-> **If you raise the workspace count above 4**, the extra ones have no shortcut until you assign it. `Super+Alt+5…8` are deliberately unbound by default so they do not silently claim keys you may already use. One you assign in preferences works straight away.
+All shortcuts are rebindable in preferences. In the `org.gnome.shell.extensions.workspace-islands` schema, the numbered keys are `switch-to-1` through `switch-to-8` and `move-window-to-1` through `move-window-to-8`. Both sets leave 5–8 unbound by default. In fixed virtual workspace mode, numbered switch shortcuts are registered up to the configured count.
+
+To use `Super+1…4` for switching, assign those accelerators in the extension's preferences. If a key is already taken, clear or rebind the matching GNOME shortcut in Settings → Keyboard → View and Customize Shortcuts. The GNOME workspace keys are `switch-to-workspace-N` and `move-to-workspace-N` in `org.gnome.desktop.wm.keybindings`. Some desktops also assign `Super+N` to launch favorite apps.
 
 ### Touchpad and mouse
 
@@ -121,7 +122,7 @@ Press `Super`. A secondary monitor now scrolls through its virtual workspaces th
 
 ### Reading where you are
 
-The **workspace dots in the top bar** — the ones that replaced the "Activities" label in GNOME 48 — follow the monitor you are working on. Focused on the primary, they show native workspaces and behave exactly as they always have. Move focus to a secondary monitor and the same dots show that monitor's workspaces instead. One indicator, always describing the screen you are on.
+The **workspace dots in the top bar** follow the pointer. They show native workspaces over the primary monitor and that monitor's virtual workspaces over a secondary.
 
 On a switch, the familiar **pill with dots** appears on the monitor that changed, not on the primary.
 
@@ -158,7 +159,7 @@ The slide is the one worth understanding: making two workspaces visible side by 
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| **Debug logging** | off | Logs every workspace switch, gesture and drop to the journal |
+| **Debug logging** | off | Logs workspace activity to the journal, including window titles |
 
 With it on, watch what the extension is doing:
 
@@ -185,7 +186,7 @@ A logout is the one that genuinely cannot be complete. Windows have **no stable 
 
 **`gnome-extensions enable` says the extension does not exist.** You have not logged out yet. That command asks the running shell, and on Wayland the shell only scans for extensions when the session starts. Install, restart the session, then enable.
 
-**A shortcut does nothing.** You are probably focused on the primary monitor, where it is a no-op by design. Turn on debug logging and the journal will say so explicitly — for the move-window shortcuts too, including when the focused window is one the extension leaves alone, like a dialog.
+**A shortcut does nothing.** Check the pointer location for switch shortcuts and the focused window for move shortcuts. The arrow shortcuts apply only to virtual workspaces. Check for a conflicting GNOME binding, or enable Debug logging and inspect the journal with `journalctl -b --grep='WI-TRACE#'`.
 
 **A window vanished.** The extension hides windows by minimizing them, so anything on an inactive workspace is minimized — visible in the dash, restorable from there. Clicking it un-minimizes it *and* takes you to the workspace it lives on. Disabling the extension brings back every window it minimized, including windows of a monitor you unplugged; a window you minimized yourself stays minimized.
 
@@ -475,7 +476,7 @@ Three things that cost time if you do not know them:
 
 **Filtering the app switcher.** `AppSwitcher` is a module-private const built inline inside its popup's constructor; patching it means reimplementing that constructor. Instead, an outside un-minimize is treated as intent: pick a window from workspace 2 via Alt+Tab, the dash or a notification, and that monitor switches to workspace 2 and takes you there. Better behaviour than hiding it, at none of the risk.
 
-**A panel menu for switching a monitor you are not on.** The indicator used to be its own panel button with a dropdown. It was dropped when the indicator moved into the Activities button: a second panel button is the most obvious tell that an extension is installed, and the shortcuts already cover the monitor you are working on. Switching a monitor you are *not* focused on is the only thing lost, and it is rare enough not to earn back the UI.
+**A panel menu for choosing a monitor.** The indicator used to have its own panel button and dropdown. The indicator now lives in the Activities button, and you can target any monitor by moving the pointer there and pressing a switch shortcut.
 
 ## License
 

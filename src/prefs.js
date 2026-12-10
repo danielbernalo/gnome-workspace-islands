@@ -22,6 +22,14 @@ const SHORTCUTS = [
     ['switch-to-8', 'Switch to workspace 8'],
     ['move-window-to-prev', 'Move window to previous workspace'],
     ['move-window-to-next', 'Move window to next workspace'],
+    ['move-window-to-1', 'Move window to workspace 1 and follow'],
+    ['move-window-to-2', 'Move window to workspace 2 and follow'],
+    ['move-window-to-3', 'Move window to workspace 3 and follow'],
+    ['move-window-to-4', 'Move window to workspace 4 and follow'],
+    ['move-window-to-5', 'Move window to workspace 5 and follow'],
+    ['move-window-to-6', 'Move window to workspace 6 and follow'],
+    ['move-window-to-7', 'Move window to workspace 7 and follow'],
+    ['move-window-to-8', 'Move window to workspace 8 and follow'],
 ];
 
 export default class WorkspaceIslandsPreferences extends ExtensionPreferences {
@@ -76,7 +84,7 @@ export default class WorkspaceIslandsPreferences extends ExtensionPreferences {
         const debugGroup = new Adw.PreferencesGroup({ title: _('Troubleshooting') });
         const debug = new Adw.SwitchRow({
             title: _('Debug logging'),
-            subtitle: _('Log workspace switches to the journal'),
+            subtitle: _('Log workspace activity to the journal, including window titles'),
         });
         settings.bind('debug-logging', debug, 'active',
             Gio.SettingsBindFlags.DEFAULT);
@@ -168,9 +176,9 @@ export default class WorkspaceIslandsPreferences extends ExtensionPreferences {
 
         const group = new Adw.PreferencesGroup({
             title: _('Keyboard shortcuts'),
-            description: _('Shortcuts act on the monitor holding the focused ' +
-                'window. On the primary monitor they do nothing, since GNOME’s ' +
-                'own workspace shortcuts already cover it.'),
+            description: _('Switch shortcuts follow the pointer. Move shortcuts ' +
+                'act on the focused window. Numbered shortcuts work on the primary ' +
+                'and secondary monitors.'),
         });
 
         for (const [key, title] of SHORTCUTS)

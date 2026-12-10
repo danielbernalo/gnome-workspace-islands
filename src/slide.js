@@ -290,7 +290,7 @@ export class SlideController {
     }
 
     // Returns false when no slide ran and the caller must apply the switch itself.
-    animateSwitch(state, index, forward) {
+    animateSwitch(state, index, forward, focusWindow) {
         if (!this._settings?.get_boolean('switch-animation'))
             return false;
 
@@ -309,6 +309,7 @@ export class SlideController {
         if (!session)
             return false;
 
+        session.focusWindow = focusWindow;
         session.slide.ease_property(
             'progress', session.slide.progressFor(index), {
                 duration: WINDOW_ANIMATION_TIME,
@@ -385,7 +386,10 @@ export class SlideController {
         this._session = null;
         this._claimed = false;
 
-        this._onCommit(session.state, index, { gesture: session.gesture });
+        this._onCommit(session.state, index, {
+            gesture: session.gesture,
+            focusWindow: session.focusWindow,
+        });
 
         // Not index: switchTo() may have collapsed an empty workspace and renumbered the rest.
         this._settle(session, session.state.activeIndex);

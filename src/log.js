@@ -9,8 +9,16 @@
 // reads the journal afterwards.
 
 let sequence = 0;
+let settings = null;
+
+export function setTraceSettings(extensionSettings) {
+    settings = extensionSettings;
+}
 
 export function trace(...parts) {
+    if (!settings?.get_boolean('debug-logging'))
+        return;
+
     sequence += 1;
     console.log(`WI-TRACE#${sequence}`, ...parts);
 }
@@ -32,10 +40,9 @@ export function describeWindow(window) {
 
 // Duck-typed on Registry: { states: MonitorState[] } where each state exposes
 // connector, activeIndex, size and windowsOn(i).
-export function describeStates(registry) {
-    const lines = [];
-    if (!registry?.states)
-        return lines;
+export function traceStates(registry) {
+    if (!settings?.get_boolean('debug-logging'))
+        return;
 
     for (const state of registry.states) {
         const workspaces = [];
@@ -50,8 +57,6 @@ export function describeStates(registry) {
             workspaces.push(`ws${i + 1}=${classes.length ? classes.join('|') : '-'}`);
         }
 
-        lines.push(`${state.connector} active=${state.activeIndex + 1}/${state.size} ${workspaces.join(' ')}`);
+        trace('state', `${state.connector} active=${state.activeIndex + 1}/${state.size} ${workspaces.join(' ')}`);
     }
-
-    return lines;
 }

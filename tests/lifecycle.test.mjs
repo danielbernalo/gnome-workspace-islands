@@ -115,6 +115,7 @@ const { default: WorkspaceIslands } = await import('../src/extension.js');
 const { Registry, invalidateConnectors } = await import('../src/monitorState.js');
 const { placementIndex } = await import('../src/placement.js');
 const { hide, isHiddenByUs } = await import('../src/visibility.js');
+const { setTraceSettings, trace } = await import('../src/log.js');
 
 class ShellWindow extends FakeWindow {
     constructor(options) {
@@ -524,7 +525,7 @@ test('switching to an empty workspace keeps the pointer shortcuts on that monito
     assert.equal(display.focus_window, null);
     // Shortcuts follow the pointer, so park it on HDMI-1 (index 1).
     display.pointerMonitor = 1;
-    assert.equal(ext._registry.forFocusedMonitor(), state);
+    assert.equal(ext._registry.forPointerMonitor(), state);
 
     ext._switchTo(0);
 
@@ -532,19 +533,17 @@ test('switching to an empty workspace keeps the pointer shortcuts on that monito
     assert.equal(display.focus_window, terminal);
 });
 
-test('once something else takes focus, the hold on the monitor is released', () => {
+test('the pointer selects an island while a primary window has focus', () => {
     const ext = makeExtension();
     const state = ext._registry.forConnector('HDMI-1');
-    open({ wmClass: 'terminal' }).activate();
-    ext._commitSwitch(state, 1, { slid: false, announce: false });
-
-    const browser = new ShellWindow({ monitor: 0 });
-    windows.push(browser);
+    const browser = open({ monitor: 0 });
+    display.pointerMonitor = 1;
     browser.activate();
-    display.focus_window = null;
-    display.emit('notify::focus-window');
 
-    assert.equal(ext._registry.forFocusedMonitor(), null);
+    ext._switchTo(1);
+
+    assert.equal(state.activeIndex, 1);
+    assert.equal(display.focus_window, browser);
 });
 
 test('switching a monitor the user is not focused on leaves focus alone', () => {
@@ -584,9 +583,54 @@ function captureLog(callback) {
     } finally {
         console.log = original;
     }
-    // Diagnostic trace lines are not behaviour; assert only real messages.
-    return lines.filter(line => !line.startsWith('WI-TRACE#'));
+    return lines;
 }
+
+test('tracing follows live debug settings', () => {
+    const settings = new FakeSettings({ 'debug-logging': false });
+    setTraceSettings(settings);
+    try {
+        assert.deepEqual(captureLog(() => trace('test')), []);
+        settings.set('debug-logging', true);
+        assert.match(captureLog(() => trace('test'))[0], /^WI-TRACE#\d+ test$/);
+        settings.set('debug-logging', false);
+        assert.deepEqual(captureLog(() => trace('test')), []);
+    } finally {
+        setTraceSettings(null);
+    }
+});
+
+test('a numbered move follows and focuses the moved window after the slide', () => {
+    const ext = makeExtension();
+    const state = ext._registry.forConnector('HDMI-1');
+    const moved = open({ wmClass: 'terminal' });
+    const above = open({ wmClass: 'browser' });
+    state.moveWindowTo(above, 1);
+    const primary = open({ monitor: 0, wmClass: 'files' });
+    ext._settings.set('move-window-to-2', ['<Super><Shift>2']);
+    moved.activate();
+
+    let finish;
+    ext._slide = {
+        animateSwitch(targetState, index, forward, focusWindow) {
+            assert.equal(targetState, state);
+            assert.equal(index, 1);
+            assert.equal(forward, true);
+            assert.equal(focusWindow, moved);
+            finish = () => ext._commitSwitch(targetState, index, { focusWindow });
+            return true;
+        },
+    };
+
+    ext._keys.handlers.get('move-window-to-2')();
+    assert.equal(state.activeIndex, 0);
+    primary.activate(); // Mutter can hand focus to the primary when parking the moved window.
+    finish();
+
+    assert.equal(state.activeIndex, 1);
+    assert.equal(isShown(moved), true);
+    assert.equal(display.focus_window, moved);
+});
 
 test('a move-window shortcut on the primary says why it did nothing', () => {
     const ext = makeExtension({ debug: true });
