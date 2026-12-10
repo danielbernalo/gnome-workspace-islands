@@ -6,7 +6,7 @@ import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension, gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import { Registry, invalidateConnectors, monitorIndexOf } from './monitorState.js';
+import { Registry, invalidateConnectors, monitorIndexOf, focusedMonitorIndex } from './monitorState.js';
 import { placementConnector } from './placement.js';
 import { Keybindings } from './keybindings.js';
 import { Persistence } from './persistence.js';
@@ -15,6 +15,7 @@ import { SwitcherPopup } from './switcherPopup.js';
 import { SlideController } from './slide.js';
 import { isApplying, isHiddenByUs, forget } from './visibility.js';
 import { isManageable } from './windowFilter.js';
+import { trace, describeWindow, describeStates } from './log.js';
 import * as AltTabFilter from './altTab.js';
 import * as OverviewFilter from './overview.js';
 import * as ScrollFilter from './scroll.js';
@@ -101,6 +102,14 @@ export default class WorkspaceIslands extends Extension {
 
             log: message => this._log(message),
         });
+
+        trace('enable', `monitors=${Main.layoutManager.monitors.length}`,
+            `primary=${Main.layoutManager.primaryIndex}`,
+            `states=${this._registry.states.length}`,
+            `dynamic=${this._settings.get_boolean('dynamic-virtual-workspaces')}`,
+            `fixedCount=${this._settings.get_int('virtual-workspaces')}`);
+        for (const line of describeStates(this._registry))
+            trace('state', line);
 
         // Deliberately not behind debug-logging: whether it loaded is the first thing to check.
         console.log(`workspace-islands: enabled — ` +
@@ -200,6 +209,14 @@ export default class WorkspaceIslands extends Extension {
     }
 
     _connectSignals() {
+        this._connect(Main.overview, 'showing', () => {
+            trace('overview: showing', `pointer=${global.display.get_current_monitor()}`,
+                `primary=${Main.layoutManager.primaryIndex}`,
+                `focus=${describeWindow(global.display.focus_window)}`);
+        });
+        this._connect(Main.overview, 'hiding', () => trace('overview: hiding'));
+        this._connect(Main.overview, 'hidden', () => trace('overview: hidden'));
+
         this._connect(global.display, 'window-created', (_d, window) => {
             this._trackWindow(window);
         });
@@ -275,6 +292,9 @@ export default class WorkspaceIslands extends Extension {
 
         // Anything taking focus ends the hold _focusActive() sets for an empty workspace.
         this._connect(global.display, 'notify::focus-window', () => {
+            trace('focus-window', describeWindow(global.display.focus_window),
+                `pointer=${global.display.get_current_monitor()}`,
+                `held=${this._registry?.heldFocus ?? 'none'}`);
             if (global.display.focus_window)
                 this._registry?.holdFocus(null);
         });
@@ -458,25 +478,93 @@ export default class WorkspaceIslands extends Extension {
                 this._keys.add(name, () => this._switchTo(i - 1));
         }
 
+        for (let i = 1; i <= MAX_DIRECT_SWITCH_KEYS; i++) {
+            const name = `move-window-to-${i}`;
+            if (this._settings.get_strv(name).length > 0)
+                this._keys.add(name, () => this._moveFocusedTo(i - 1));
+        }
+
         this._keys.add('switch-next', () => this._switchRelative(1));
         this._keys.add('switch-prev', () => this._switchRelative(-1));
         this._keys.add('move-window-to-next', () => this._moveFocused(1));
         this._keys.add('move-window-to-prev', () => this._moveFocused(-1));
+
+        this._traceBindings();
+    }
+
+    _traceBindings() {
+        for (let i = 1; i <= MAX_DIRECT_SWITCH_KEYS; i++) {
+            for (const name of [`switch-to-${i}`, `move-window-to-${i}`]) {
+                const accel = this._settings.get_strv(name);
+                if (accel.length > 0)
+                    trace('binding', name, accel.join(','));
+            }
+        }
+
+        for (const name of ['switch-next', 'switch-prev', 'move-window-to-next', 'move-window-to-prev']) {
+            const accel = this._settings.get_strv(name);
+            if (accel.length > 0)
+                trace('binding', name, accel.join(','));
+        }
     }
 
     _switchTo(index, forward) {
+        trace('switchTo', `index=${index + 1}`, `forward=${forward ?? 'n/a'}`,
+            `focus=${describeWindow(global.display.focus_window)}`,
+            `pointer=${global.display.get_current_monitor()}`,
+            `primary=${Main.layoutManager.primaryIndex}`,
+            `held=${this._registry.heldFocus ?? 'none'}`,
+            `overview=${Main.overview.visible}`);
+        for (const line of describeStates(this._registry))
+            trace('state', line);
+
         const state = this._registry.forFocusedMonitor();
         if (!state) {
-            this._log(`no-op: ${this._registry.describeFocusTarget()}`);
+            // The primary monitor keeps GNOME's native workspaces. Delegate to
+            // them so one Super+N binding works on every monitor.
+            if (focusedMonitorIndex() === Main.layoutManager.primaryIndex) {
+                trace('switchTo: native primary');
+                this._switchNative(index);
+            } else {
+                trace('switchTo: no-op', this._registry.describeFocusTarget());
+                this._log(`no-op: ${this._registry.describeFocusTarget()}`);
+            }
             return;
         }
 
+        trace('switchTo: island', state.connector, `active=${state.activeIndex + 1}/${state.size}`);
         this._requestSwitch(state, index, forward);
     }
 
+    _switchNative(index) {
+        const manager = global.workspace_manager;
+        let workspace = manager.get_workspace_by_index(index);
+
+        trace('switchNative', `to=${index + 1}`, `workspaces=${manager.get_n_workspaces()}`,
+            `current=${manager.get_active_workspace_index() + 1}`, `exists=${!!workspace}`);
+
+        if (!workspace) {
+            manager.append_new_workspace(false, global.get_current_time());
+            workspace = manager.get_workspace_by_index(index);
+            trace('switchNative: appended', `exists=${!!workspace}`);
+        }
+
+        if (workspace) {
+            trace('switchNative: activate', `ws=${index + 1}`);
+            workspace.activate(global.get_current_time());
+            this._indicator?.sync();
+        } else {
+            trace('switchNative: no workspace', `to=${index + 1}`);
+        }
+    }
+
     _requestSwitch(state, index, forward) {
-        if (index < 0 || index >= state.size || index === state.activeIndex)
+        trace('requestSwitch', state.connector, `index=${index + 1}`,
+            `active=${state.activeIndex + 1}/${state.size}`, `forward=${forward ?? 'n/a'}`);
+        if (index < 0 || index >= state.size || index === state.activeIndex) {
+            trace('requestSwitch: rejected');
             return;
+        }
 
         if (this._slide?.animateSwitch(state, index, forward))
             return;
@@ -486,18 +574,25 @@ export default class WorkspaceIslands extends Extension {
 
     // slid and announce are independent: GNOME shows the OSD on keyboard switches that also slide.
     _commitSwitch(state, index, { slid = true, announce = true } = {}) {
+        trace('commitSwitch', state.connector, `to=${index + 1}`, `slid=${slid}`, `announce=${announce}`);
         // Read before switching: afterwards the focused window is the one just parked.
         const focus = global.display.focus_window;
         const ownsFocus = !focus || this._registry.forWindow(focus) === state;
+        trace('commitSwitch: ownsFocus', ownsFocus, `focus=${describeWindow(focus)}`);
 
-        if (!state.switchTo(index, { animate: !slid }))
+        if (!state.switchTo(index, { animate: !slid })) {
+            trace('commitSwitch: switchTo returned false');
             return;
+        }
+        trace('commitSwitch: done', state.connector, `active=${state.activeIndex + 1}/${state.size}`);
 
         if (ownsFocus)
             this._focusActive(state);
 
         if (announce)
             this._popup?.show(state);
+
+        this._indicator?.sync();
 
         // activeIndex, not index: switchTo() may have collapsed an empty workspace and shifted indices.
         this._afterChange(
@@ -530,6 +625,10 @@ export default class WorkspaceIslands extends Extension {
 
     _switchRelative(delta) {
         const state = this._registry.forFocusedMonitor();
+        trace('switchRelative', `delta=${delta}`,
+            `pointer=${global.display.get_current_monitor()}`,
+            `focus=${describeWindow(global.display.focus_window)}`,
+            `target=${state ? state.connector : 'native/primary'}`);
         if (!state) {
             this._log(`no-op: ${this._registry.describeFocusTarget()}`);
             return;
@@ -562,6 +661,9 @@ export default class WorkspaceIslands extends Extension {
     }
 
     _moveFocused(delta) {
+        trace('moveFocused', `delta=${delta}`, `focus=${describeWindow(global.display.focus_window)}`);
+        for (const line of describeStates(this._registry))
+            trace('state', line);
         const window = global.display.focus_window;
         if (!window) {
             this._log('no-op: no focused window');
@@ -588,6 +690,73 @@ export default class WorkspaceIslands extends Extension {
             this._focusActive(state);
         this._afterChange(
             `moved window to virtual workspace ${to + 1} on ${state.connector}`);
+    }
+
+    _moveFocusedTo(index) {
+        trace('moveFocusedTo', `index=${index + 1}`,
+            `focus=${describeWindow(global.display.focus_window)}`,
+            `pointer=${global.display.get_current_monitor()}`,
+            `overview=${Main.overview.visible}`);
+        for (const line of describeStates(this._registry))
+            trace('state', line);
+        const window = global.display.focus_window;
+        if (!window) {
+            trace('moveFocusedTo: no focused window');
+            this._log('no-op: no focused window');
+            return;
+        }
+
+        const state = this._registry.forWindow(window);
+        if (!state) {
+            trace('moveFocusedTo: native primary', describeWindow(window));
+            // Window lives on the primary monitor, which uses native workspaces.
+            this._moveNative(window, index);
+            return;
+        }
+        trace('moveFocusedTo: island', state.connector, `active=${state.activeIndex + 1}/${state.size}`);
+
+        if (index < 0 || index >= state.size)
+            return;
+
+        const from = state.indexOf(window);
+        if (from === -1) {
+            this._log(`no-op: "${window.get_title()}" is not tracked on ${state.connector}`);
+            return;
+        }
+        if (from === index)
+            return;
+
+        state.moveWindowTo(window, index);
+
+        // Follow the window: switching the monitor to the destination island also
+        // replays the usual transition animation and focuses the moved window.
+        trace('moveFocusedTo: follow', state.connector, `ws=${index + 1}`);
+        this._requestSwitch(state, index, index > from);
+    }
+
+    _moveNative(window, index) {
+        const manager = global.workspace_manager;
+        let workspace = manager.get_workspace_by_index(index);
+
+        trace('moveNative', describeWindow(window), `to=${index + 1}`,
+            `workspaces=${manager.get_n_workspaces()}`, `exists=${!!workspace}`);
+
+        if (!workspace) {
+            manager.append_new_workspace(false, global.get_current_time());
+            workspace = manager.get_workspace_by_index(index);
+            trace('moveNative: appended', `exists=${!!workspace}`);
+        }
+
+        if (workspace) {
+            window.change_workspace(workspace);
+            trace('moveNative: moved', describeWindow(window), `to=${index + 1}`);
+
+            // Follow the window on the native side too: activate the destination
+            // workspace (which animates) and focus the moved window there.
+            workspace.activate(global.get_current_time());
+            window.activate(global.get_current_time());
+            this._indicator?.sync();
+        }
     }
 
     _log(message) {

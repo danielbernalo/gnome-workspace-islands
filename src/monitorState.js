@@ -6,6 +6,7 @@ import { hide, show, isHiddenByUs } from './visibility.js';
 import { appKeyOf } from './persistence.js';
 import { stamp, placementIndex } from './placement.js';
 import { isManageable } from './windowFilter.js';
+import { trace, describeWindow } from './log.js';
 
 // Below 2, overview.js and slide.js treat the monitor as having no virtual workspaces.
 const MIN_SIZE = 2;
@@ -210,8 +211,12 @@ export class MonitorState {
 
     // Show before hiding: the reverse flashes an empty desktop.
     switchTo(index, { animate = true } = {}) {
-        if (index < 0 || index >= this.size || index === this.activeIndex)
+        trace('MonitorState.switchTo', this.connector,
+            `from=${this.activeIndex + 1}`, `to=${index + 1}`, `size=${this.size}`, `animate=${animate}`);
+        if (index < 0 || index >= this.size || index === this.activeIndex) {
+            trace('MonitorState.switchTo: rejected');
             return false;
+        }
 
         for (const window of this.windowsOn(index))
             show(window, { animate });
@@ -227,6 +232,8 @@ export class MonitorState {
     }
 
     moveWindowTo(window, index) {
+        trace('MonitorState.moveWindowTo', this.connector, describeWindow(window),
+            `to=${index + 1}`, `size=${this.size}`);
         if (index < 0 || index >= this.size)
             return false;
 
@@ -524,8 +531,13 @@ export class Registry {
         }
     }
 
+    get heldFocus() {
+        return this._heldFocus;
+    }
+
     // Keeps shortcuts on this monitor after it switched to an empty workspace and focus was unset.
     holdFocus(connector) {
+        trace('holdFocus', connector ?? 'none');
         this._heldFocus = connector;
     }
 
@@ -557,13 +569,15 @@ export class Registry {
         return this.forConnector(connectorOf(index));
     }
 
-    // Focus decides, not the pointer: shortcuts come from the keyboard; the pointer is a fallback.
+    // Focus decides, with the pointer as the tie-breaker: shortcuts should act on
+    // the monitor you are looking at, even when its active workspace is empty.
+    // The pointer decides, including on the primary: that is what makes Super+N
+    // feel like it belongs to the monitor you are looking at.
     forFocusedMonitor() {
-        if (this._heldFocus && !global.display.focus_window)
-            return this.forConnector(this._heldFocus);
-
         const index = focusedMonitorIndex();
-        if (index < 0 || index === Main.layoutManager.primaryIndex)
+        const primary = Main.layoutManager.primaryIndex;
+
+        if (index < 0 || index === primary)
             return null;
 
         if (!Main.layoutManager.monitors[index])
@@ -581,10 +595,10 @@ export class Registry {
         const focused = global.display.focus_window;
         const index = focusedMonitorIndex();
         const primary = Main.layoutManager.primaryIndex;
-        const source = focused ? `window "${focused.get_title()}"` : 'pointer';
 
-        return `${source} -> monitor ${index}` +
-            (index === primary ? ' (PRIMARY — shortcut is a no-op here)' : '');
+        return `pointer -> monitor ${index}` +
+            (focused ? ` (focus="${focused.get_title()}" on ${focused.get_monitor()})` : '') +
+            (index === primary ? ' (PRIMARY — native workspaces)' : '');
     }
 
     // State is kept, not deleted: it holds the arrangement to restore when the display returns.
@@ -659,7 +673,8 @@ function clamp(value, min, max) {
     return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
-function focusedMonitorIndex() {
-    const focused = global.display.focus_window;
-    return focused ? focused.get_monitor() : global.display.get_current_monitor();
+export function focusedMonitorIndex() {
+    // The pointer always decides. Keyboard shortcuts should act on the monitor
+    // under the cursor; a window parked on another monitor must not steal them.
+    return global.display.get_current_monitor();
 }

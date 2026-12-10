@@ -1,6 +1,7 @@
 // Lives inside the Activities button because the theme scopes the dot rules to #panelActivities.
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Graphene from 'gi://Graphene';
 import St from 'gi://St';
@@ -202,6 +203,19 @@ export class Indicator {
         this._connect(this._nativeAdjustment, 'notify::upper', () => this.sync());
         this._connect(global.display, 'notify::focus-window', () => this.sync());
 
+        // Pointer motion over client windows never reaches the shell stage, so a
+        // signal is not an option here: poll the compositor-side monitor index.
+        // 100ms is imperceptible and cheap.
+        this._pointerMonitor = global.display.get_current_monitor();
+        this._pointerTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
+            const index = global.display.get_current_monitor();
+            if (index !== this._pointerMonitor) {
+                this._pointerMonitor = index;
+                this.sync();
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+
         // Session mode changes can rebuild the panel; re-attaching is idempotent and cheap.
         this._connect(Main.sessionMode, 'updated', () => this._attach());
 
@@ -263,6 +277,11 @@ export class Indicator {
     }
 
     destroy() {
+        if (this._pointerTimer) {
+            GLib.source_remove(this._pointerTimer);
+            this._pointerTimer = 0;
+        }
+
         for (const [object, id] of this._signals)
             object.disconnect(id);
         this._signals = [];

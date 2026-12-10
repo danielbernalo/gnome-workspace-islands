@@ -121,5 +121,38 @@
       <summary>Move the focused window to the previous virtual workspace</summary>
     </key>
 
+    <key name="move-window-to-1" type="as">
+      <default><![CDATA[['<Super><Shift>1']]]></default>
+      <summary>Move the focused window to virtual workspace 1 on its monitor</summary>
+    </key>
+    <key name="move-window-to-2" type="as">
+      <default><![CDATA[['<Super><Shift>2']]]></default>
+      <summary>Move the focused window to virtual workspace 2 on its monitor</summary>
+    </key>
+    <key name="move-window-to-3" type="as">
+      <default><![CDATA[['<Super><Shift>3']]]></default>
+      <summary>Move the focused window to virtual workspace 3 on its monitor</summary>
+    </key>
+    <key name="move-window-to-4" type="as">
+      <default><![CDATA[['<Super><Shift>4']]]></default>
+      <summary>Move the focused window to virtual workspace 4 on its monitor</summary>
+    </key>
+    <key name="move-window-to-5" type="as">
+      <default><![CDATA[[]]]></default>
+      <summary>Move the focused window to virtual workspace 5 on its monitor</summary>
+    </key>
+    <key name="move-window-to-6" type="as">
+      <default><![CDATA[[]]]></default>
+      <summary>Move the focused window to virtual workspace 6 on its monitor</summary>
+    </key>
+    <key name="move-window-to-7" type="as">
+      <default><![CDATA[[]]]></default>
+      <summary>Move the focused window to virtual workspace 7 on its monitor</summary>
+    </key>
+    <key name="move-window-to-8" type="as">
+      <default><![CDATA[[]]]></default>
+      <summary>Move the focused window to virtual workspace 8 on its monitor</summary>
+    </key>
+
   </schema>
 </schemalist>

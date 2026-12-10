@@ -67,6 +67,12 @@ Object.assign(globalThis, {
     backend: { get_monitor_manager: () => monitorManager },
     get_window_actors: () => windows.map(window => ({ meta_window: window })),
     get_current_time: () => 0,
+    workspace_manager: {
+        get_n_workspaces: () => 4,
+        get_active_workspace_index: () => 0,
+        get_workspace_by_index: index => ({ index: () => index, activate() {} }),
+        append_new_workspace() {},
+    },
 });
 
 /** GLib timeouts are held, not run: a test fires the settle when it wants. */
@@ -86,9 +92,13 @@ const GLib = {
     },
 };
 
+const overview = new Emitter();
+overview.visible = false;
+
 const Main = {
     layoutManager,
     sessionMode: { isLocked: false },
+    overview,
     notifyError() {},
     wm: { addKeybinding: () => 1, removeKeybinding() {}, skipNextEffect() {} },
 };
@@ -97,6 +107,7 @@ const Main = {
 
 globalThis.__wiFakes = {
     'gi://GLib': { default: GLib },
+    'gi://Shell': { default: { ActionMode: { NONE: 0, NORMAL: 1, OVERVIEW: 2 } } },
     'resource:///org/gnome/shell/ui/main.js': Main,
 };
 
@@ -502,7 +513,7 @@ test('switching gives focus to the top window of the workspace switched to', () 
     assert.equal(isShown(upper), true);
 });
 
-test('switching to an empty workspace keeps the shortcuts on that monitor', () => {
+test('switching to an empty workspace keeps the pointer shortcuts on that monitor', () => {
     const ext = makeExtension();
     const state = ext._registry.forConnector('HDMI-1');
     const terminal = open({ wmClass: 'terminal' });
@@ -510,8 +521,9 @@ test('switching to an empty workspace keeps the shortcuts on that monitor', () =
 
     ext._commitSwitch(state, 1, { slid: false, announce: false });
 
-    assert.equal(display.unsetFocusCount, 1);
     assert.equal(display.focus_window, null);
+    // Shortcuts follow the pointer, so park it on HDMI-1 (index 1).
+    display.pointerMonitor = 1;
     assert.equal(ext._registry.forFocusedMonitor(), state);
 
     ext._switchTo(0);
@@ -566,13 +578,14 @@ test('moving the focused window away hands focus to what is left on screen', () 
 function captureLog(callback) {
     const lines = [];
     const original = console.log;
-    console.log = line => lines.push(String(line));
+    console.log = (...args) => lines.push(args.map(String).join(' '));
     try {
         callback();
     } finally {
         console.log = original;
     }
-    return lines;
+    // Diagnostic trace lines are not behaviour; assert only real messages.
+    return lines.filter(line => !line.startsWith('WI-TRACE#'));
 }
 
 test('a move-window shortcut on the primary says why it did nothing', () => {
@@ -607,16 +620,26 @@ test('a move-window shortcut on a window the model does not hold says so', () =>
     assert.match(lines[0], /no-op: "zenity #\d+" is not tracked on HDMI-1/);
 });
 
-test('a switch shortcut on the primary still says why it did nothing', () => {
+test('a switch shortcut on the primary uses the native workspaces', () => {
     const ext = makeExtension({ debug: true });
     const browser = new ShellWindow({ monitor: 0 });
     windows.push(browser);
     browser.activate();
 
-    const lines = captureLog(() => ext._switchTo(1));
+    const activated = [];
+    const original = globalThis.workspace_manager.get_workspace_by_index;
+    globalThis.workspace_manager.get_workspace_by_index = index => ({
+        index: () => index,
+        activate: () => activated.push(index),
+    });
 
-    assert.equal(lines.length, 1);
-    assert.match(lines[0], /no-op: .*PRIMARY/);
+    try {
+        ext._switchTo(1);
+    } finally {
+        globalThis.workspace_manager.get_workspace_by_index = original;
+    }
+
+    assert.deepEqual(activated, [1]);
 });
 
 test('an unmanageable window is never adopted and never wired', () => {
