@@ -89,7 +89,7 @@ class IslandsSlidePage extends Clutter.Actor {
 });
 
 // Known gap: indices are captured at gesture start and do not follow a dynamic-mode renumbering.
-const Slide = GObject.registerClass({
+export const Slide = GObject.registerClass({
     Properties: {
         'progress': GObject.ParamSpec.double(
             'progress', null, null,
@@ -105,6 +105,9 @@ const Slide = GObject.registerClass({
 
         this._monitor = monitor;
         this.add_constraint(new Layout.MonitorConstraint({ index: monitor.index }));
+
+        // A fixed wallpaper behind the pages keeps the gaps between them opaque.
+        this.add_child(new Page(monitor));
 
         this._container = new Clutter.Actor();
         this.add_child(this._container);
@@ -294,9 +297,16 @@ export class SlideController {
         if (!this._settings?.get_boolean('switch-animation'))
             return false;
 
-        // A gesture in flight owns the monitor; never stack a second cover over it.
-        if (this._session)
-            return false;
+        if (this._session) {
+            // A swipe in hand owns the monitor: a keyboard switch meanwhile is swallowed, not queued.
+            if (this._claimed)
+                return true;
+
+            if (this._session.state === state && this._retarget(index, forward))
+                return true;
+
+            this._complete();
+        }
 
         // Page order is direction: shortcuts wrap, so last-to-first must still slide forward.
         const pages = forward === undefined
@@ -309,14 +319,72 @@ export class SlideController {
         if (!session)
             return false;
 
+        this._slideTo(session, index);
+        return true;
+    }
+
+    // Where a running slide is heading; relative shortcuts and no-op checks count from it, not the screen.
+    targetFor(state) {
+        const session = this._session;
+        if (!session || session.state !== state || this._claimed)
+            return null;
+
+        return session.target;
+    }
+
+    _slideTo(session, index) {
+        session.target = index;
+
         session.slide.ease_property(
             'progress', session.slide.progressFor(index), {
                 duration: WINDOW_ANIMATION_TIME,
                 mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
                 onComplete: () => this._finish(index),
             });
+    }
 
+    // Retarget in place: a switch committed under a running slide is reverted by that slide's own commit.
+    _retarget(index, forward) {
+        const session = this._session;
+        const { state } = session;
+        let { slide } = session;
+
+        if (index < 0 || index >= state.size)
+            return false;
+
+        if (slide.progressFor(index) === -1) {
+            const indices = slide.indices;
+            const ahead = forward ?? index > slide.indexAt(slide.progress);
+            const pages = ahead ? [...indices, index] : [index, ...indices];
+
+            const built = this._build(state, pages);
+            if (!built)
+                return false;
+
+            built.slide.progress = slide.progress + (ahead ? 0 : 1);
+            slide.destroy();
+
+            slide = built.slide;
+            session.slide = slide;
+            session.revealed = [...new Set([...session.revealed, ...built.revealed])];
+        }
+
+        session.gesture = false;
+        this._slideTo(session, index);
         return true;
+    }
+
+    _complete() {
+        const session = this._session;
+        if (!session)
+            return;
+
+        session.slide.remove_all_transitions();
+
+        if (session.target === null)
+            this._cancel();
+        else
+            this._finish(session.target);
     }
 
     destroy() {
@@ -333,6 +401,21 @@ export class SlideController {
 
     // One synchronous block: Clutter paints at frame boundaries, so half-built states never show.
     _prepare(state, indices, gesture) {
+        const built = this._build(state, indices);
+        if (!built)
+            return null;
+
+        // An unredirected fullscreen window would bypass the stage and hide the slide.
+        global.compositor.disable_unredirect();
+
+        const { slide, revealed } = built;
+        slide.progress = slide.progressFor(state.activeIndex);
+
+        this._session = { state, slide, revealed, gesture, target: null };
+        return this._session;
+    }
+
+    _build(state, indices) {
         const monitorIndex = monitorIndexOf(state.connector);
         if (monitorIndex < 0)
             return null;
@@ -349,9 +432,6 @@ export class SlideController {
 
         const slide = new Slide(monitor, pages);
         Main.uiGroup.insert_child_above(slide, global.window_group);
-
-        // An unredirected fullscreen window would bypass the stage and hide the slide.
-        global.compositor.disable_unredirect();
 
         // Minimized windows clone blank, so neighbours are revealed only once the cover is up.
         slide.fill(state.activeIndex, state.windowsOn(state.activeIndex));
@@ -370,10 +450,7 @@ export class SlideController {
             slide.fill(index, windows);
         }
 
-        slide.progress = slide.progressFor(state.activeIndex);
-
-        this._session = { state, slide, revealed, gesture };
-        return this._session;
+        return { slide, revealed };
     }
 
     // Commit while the cover is still up so no minimize animation shows, then drop the cover.
@@ -428,10 +505,12 @@ export class SlideController {
             this._cancel();
     }
 
-    // switchTo() only touches the left and entered workspaces; a third preview must be re-hidden.
+    // switchTo() only touches the left and entered workspaces, so a third preview must be re-hidden;
+    // a window that left the monitor mid-slide is no longer ours to park.
     _settle(session, index) {
         for (const window of session.revealed) {
-            if (session.state.indexOf(window) !== index)
+            const at = session.state.indexOf(window);
+            if (at !== -1 && at !== index)
                 hide(window, { animate: false });
         }
     }
@@ -505,6 +584,7 @@ export class SlideController {
         this._claimed = false;
 
         const index = session.slide.indexAt(endProgress);
+        session.target = index;
 
         session.slide.ease_property('progress', endProgress, {
             duration,

@@ -13,7 +13,7 @@ import { Persistence } from './persistence.js';
 import { Indicator } from './indicator.js';
 import { SwitcherPopup } from './switcherPopup.js';
 import { SlideController } from './slide.js';
-import { isApplying, isHiddenByUs, forget } from './visibility.js';
+import { isApplying, isHiddenByUs, forget, skipEffect } from './visibility.js';
 import { isManageable } from './windowFilter.js';
 import * as AltTabFilter from './altTab.js';
 import * as OverviewFilter from './overview.js';
@@ -50,6 +50,7 @@ export default class WorkspaceIslands extends Extension {
         this._signals = [];
         this._settleId = 0;
         this._layoutChanging = false;
+        this._pendingDrops = new Map();
         this._keys = new Keybindings(this._settings);
 
         this._checkPreconditions();
@@ -145,6 +146,8 @@ export default class WorkspaceIslands extends Extension {
                 window.disconnect(id);
         }
         this._windowSignals = null;
+        this._clearPendingDrops();
+        this._pendingDrops = null;
 
         for (const [object, id] of this._signals ?? [])
             object.disconnect(id);
@@ -215,6 +218,8 @@ export default class WorkspaceIslands extends Extension {
         // Raise the flag at the earliest hint: Mutter moves windows before monitors-changed re-emits.
         this._connect(global.backend.get_monitor_manager(), 'monitors-changing', () => {
             invalidateConnectors();
+            // Monitor indices shift, so a drop recorded against one no longer names the same monitor.
+            this._clearPendingDrops();
             this._layoutChanging = true;
             // Settle here too, or an announced then abandoned layout leaves the flag raised forever.
             this._scheduleSettle();
@@ -281,6 +286,9 @@ export default class WorkspaceIslands extends Extension {
     }
 
     _onWindowEnteredMonitor(window) {
+        if (this._applyPendingDrop(window))
+            return;
+
         // Mid layout change this is Mutter relocating against a stale layout; the settle files it.
         if (this._layoutSettling)
             return;
@@ -393,7 +401,10 @@ export default class WorkspaceIslands extends Extension {
         if (!state)
             return;
 
-        state.track(window, index, { trustPlacement });
+        // Mutter announces a new window before it has an actor; one that has is being relocated, not opened.
+        const relocated = !trustPlacement && window.get_compositor_private() !== null;
+
+        state.track(window, index, { trustPlacement, trustRules: !relocated });
         this._indicator?.sync();
 
         if (this._windowSignals.has(window))
@@ -411,7 +422,34 @@ export default class WorkspaceIslands extends Extension {
             }),
         ];
 
+        // Wayland sets the class after window-created; parking before the first show sends the window to the primary.
+        if (!window.get_wm_class() && window.is_hidden() && !window.minimized) {
+            const shownId = window.connect('shown', () => {
+                window.disconnect(shownId);
+                ids.splice(ids.indexOf(shownId), 1);
+                this._fileByRule(window);
+            });
+            ids.push(shownId);
+        }
+
         this._windowSignals.set(window, ids);
+    }
+
+    _fileByRule(window) {
+        const state = this._registry?.forWindow(window);
+        const index = state?.indexForApp(window) ?? -1;
+        if (index < 0 || state.indexOf(window) === -1 || index === state.indexOf(window))
+            return;
+
+        // Parking a window that is just appearing should not animate it away.
+        if (index !== state.activeIndex)
+            skipEffect(window);
+
+        state.moveWindowTo(window, index);
+
+        this._afterChange(
+            `filed "${window.get_title()}" by its app rule on virtual workspace ` +
+            `${index + 1} of ${state.connector}`);
     }
 
     // Outside un-minimizes (app switcher, dash, notifications) are followed, not fought.
@@ -433,6 +471,11 @@ export default class WorkspaceIslands extends Extension {
 
         this._log(`following un-minimize to virtual workspace ${index + 1} ` +
             `on ${state.connector}`);
+
+        // The slide already shows the arrival; the shell's un-minimize effect would play under it.
+        if (this._settings.get_boolean('switch-animation'))
+            skipEffect(window);
+
         this._requestSwitch(state, index);
     }
 
@@ -475,7 +518,8 @@ export default class WorkspaceIslands extends Extension {
     }
 
     _requestSwitch(state, index, forward) {
-        if (index < 0 || index >= state.size || index === state.activeIndex)
+        const current = this._slide?.targetFor(state) ?? state.activeIndex;
+        if (index < 0 || index >= state.size || index === current)
             return;
 
         if (this._slide?.animateSwitch(state, index, forward))
@@ -535,24 +579,79 @@ export default class WorkspaceIslands extends Extension {
             return;
         }
 
+        const from = this._slide?.targetFor(state) ?? state.activeIndex;
         const count = state.size;
-        this._switchTo((state.activeIndex + delta + count) % count, delta > 0);
+        this._switchTo((from + delta + count) % count, delta > 0);
     }
 
     _dropWindow(state, index, window, monitorIndex) {
+        // A late callback after disable() must degrade, not throw.
+        if (!this._pendingDrops)
+            return;
+
         if (!isManageable(window)) {
             this._log(`drop declined: "${window.get_title()}" is not a window ` +
                 'virtual workspaces can hold');
             return;
         }
 
-        // Move first: window-entered-monitor adopts it, so the reassignment below must come after.
-        if (window.get_monitor() !== monitorIndex)
+        // A maximized window changes monitor only after its resize is acked, so file it on entered-monitor.
+        if (window.get_monitor() !== monitorIndex) {
+            this._deferDrop(window, monitorIndex, index);
             window.move_to_monitor(monitorIndex);
+            return;
+        }
 
+        this._placeDropped(state, index, window);
+    }
+
+    _applyPendingDrop(window) {
+        const drop = this._pendingDrops?.get(window);
+        if (!drop)
+            return false;
+
+        this._clearPendingDrop(window);
+
+        if (window.get_monitor() !== drop.monitorIndex)
+            return false;
+
+        const state = this._registry.forWindow(window);
+        if (!state)
+            return false;
+
+        this._placeDropped(state, drop.index, window);
+
+        // The overview rebuilt when the drop was requested, before the window was on this monitor.
+        state.notifyChanged();
+        return true;
+    }
+
+    // The watch is one-shot and ours: a window on the primary has no tracked-window handlers to clean up.
+    _deferDrop(window, monitorIndex, index) {
+        this._clearPendingDrop(window);
+
+        const unmanagedId = window.connect('unmanaged', () => this._pendingDrops?.delete(window));
+        this._pendingDrops.set(window, { monitorIndex, index, unmanagedId });
+    }
+
+    _clearPendingDrop(window) {
+        const drop = this._pendingDrops?.get(window);
+        if (!drop)
+            return;
+
+        this._pendingDrops.delete(window);
+        window.disconnect(drop.unmanagedId);
+    }
+
+    _clearPendingDrops() {
+        for (const window of [...(this._pendingDrops?.keys() ?? [])])
+            this._clearPendingDrop(window);
+    }
+
+    _placeDropped(state, index, window) {
         // _trackWindow(), not track(), so a first-time window also gets its signal handlers.
         if (state.indexOf(window) === -1)
-            this._trackWindow(window, { index, state });
+            this._trackWindow(window, { trustPlacement: false, index, state });
         else
             state.moveWindowTo(window, index);
 

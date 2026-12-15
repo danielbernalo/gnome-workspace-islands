@@ -354,3 +354,27 @@ test('turning dynamic on still trims empty workspaces', () => {
     assert.equal(state.size, 2);
     assert.equal(state.windowsOn(1).length, 0);
 });
+
+test('track() files a window by its app rule, unless it is told to ignore rules', () => {
+    const state = fixedState();
+    state.rememberApp(app('files'), 2);
+
+    const opened = app('files');
+    const moved = app('files');
+    state.track(opened);
+    state.track(moved, -1, { trustPlacement: false, trustRules: false });
+
+    assert.equal(state.indexOf(opened), 2);
+    assert.equal(state.indexOf(moved), state.activeIndex);
+    assert.equal(moved.minimized, false);
+});
+
+test('an explicit index outranks the rule whether or not rules are trusted', () => {
+    const state = fixedState();
+    state.rememberApp(app('files'), 2);
+
+    const window = app('files');
+    state.track(window, 1, { trustPlacement: false });
+
+    assert.equal(state.indexOf(window), 1);
+});

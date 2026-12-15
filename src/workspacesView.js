@@ -22,6 +22,9 @@ const WORKSPACE_SWITCH_TIME = 250;
 
 const THUMBNAILS_HEIGHT_FRACTION = 0.11;
 
+// Breathing room between the strip and the pages, in logical pixels; scaled by the overview's openness.
+const THUMBNAILS_GAP = 16;
+
 // The theme's 4px radius reads as square at thumbnail size; 8px matches the active frame.
 const THUMBNAIL_MIN_CORNER_RADIUS = 8;
 
@@ -344,6 +347,9 @@ class IslandsWorkspacesView extends ExtraWorkspaceView {
 
         this._unsubscribeSize = state.onSizeChanged(() => this._scheduleRefresh());
 
+        this._refreshAfterDrag = false;
+        Main.overview.connectObject('window-drag-end', () => this._onWindowDragEnd(), this);
+
         this.connect('destroy', () => {
             if (this._refreshId) {
                 GLib.Source.remove(this._refreshId);
@@ -359,6 +365,26 @@ class IslandsWorkspacesView extends ExtraWorkspaceView {
     // Moves fire no Meta signal, and the rebuild must wait until DND's accept callback returns.
     _drop(index, window, monitorIndex) {
         this._onDrop(index, window, monitorIndex);
+        this._releaseDraggedPreview(window);
+        this._scheduleRefresh();
+    }
+
+    // Workspace._doRemoveWindow is what ends DND on a dropped preview; the source page keeps it otherwise.
+    _releaseDraggedPreview(window) {
+        const index = this._state.indexOf(window);
+
+        for (const [position, page] of this._pages.entries()) {
+            if (position !== index && page.containsMetaWindow(window))
+                page._doRemoveWindow?.(window);
+        }
+    }
+
+    // WorkspacesViewBase._inDrag guards the rebuild: it is cleared on this same signal, connected earlier.
+    _onWindowDragEnd() {
+        if (!this._refreshAfterDrag)
+            return;
+
+        this._refreshAfterDrag = false;
         this._scheduleRefresh();
     }
 
@@ -368,6 +394,12 @@ class IslandsWorkspacesView extends ExtraWorkspaceView {
 
         this._refreshId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._refreshId = 0;
+
+            if (this._inDrag) {
+                this._refreshAfterDrag = true;
+                return GLib.SOURCE_REMOVE;
+            }
+
             this._rebuildPages();
             this._thumbnails.rebuild();
             return GLib.SOURCE_REMOVE;
@@ -397,6 +429,8 @@ class IslandsWorkspacesView extends ExtraWorkspaceView {
         // A collapse can shift activeIndex, so range and value must follow the rebuilt pages.
         this._scrollAdjustment.upper = this._state.size;
         this._scrollAdjustment.value = this._state.activeIndex;
+
+        this._updateWorkspaceMode();
 
         this._updateWorkspacesState();
         this.queue_relayout();
@@ -491,9 +525,11 @@ class IslandsWorkspacesView extends ExtraWorkspaceView {
         stripBox.set_size(width, stripHeight);
         this._thumbnails.allocate(stripBox);
 
-        // Reserve the strip only as the overview opens, so hidden-state previews match real windows.
+        // Strip and gap open with the overview, so hidden-state previews match real windows exactly.
         const openness = Math.min(Math.max(this._overviewAdjustment.value, 0), 1);
-        const reserved = Math.round(stripHeight * openness);
+        const { scaleFactor } = St.ThemeContext.get_for_stage(global.stage);
+        const reserved = Math.round(
+            (stripHeight + THUMBNAILS_GAP * scaleFactor) * openness);
 
         const pagesBox = new Clutter.ActorBox();
         pagesBox.set_origin(0, reserved);

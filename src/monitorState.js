@@ -39,6 +39,11 @@ export class MonitorState {
         return () => this._sizeListeners.delete(callback);
     }
 
+    // For views that mirror the arrangement: same subscription, for changes that are not a resize.
+    notifyChanged() {
+        this._notifySizeChanged();
+    }
+
     _notifySizeChanged() {
         for (const listener of this._sizeListeners)
             listener();
@@ -169,7 +174,8 @@ export class MonitorState {
     }
 
     // The placement note outranks the app rule; rule-first collapses an app's windows after a resume.
-    track(window, index = -1, { trustPlacement = true } = {}) {
+    // trustRules is off for a relocated window: a move is a statement about now, not about the app.
+    track(window, index = -1, { trustPlacement = true, trustRules = true } = {}) {
         // Refused here, not only by callers: every way into a group, overview drops included, ends here.
         if (this.indexOf(window) !== -1 || !isManageable(window))
             return -1;
@@ -182,7 +188,7 @@ export class MonitorState {
                 target = this.indexForPlacement(window);
             }
         }
-        if (target < 0)
+        if (target < 0 && trustRules)
             target = this.indexForApp(window);
         if (target < 0)
             target = this.activeIndex;
