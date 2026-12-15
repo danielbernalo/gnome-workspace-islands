@@ -6,6 +6,10 @@ Every release of Workspace Islands, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A switch shortcut pressed while a touchpad swipe is still held is now ignored; it used to switch underneath the swipe and be reverted when the swipe ended. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))
+
 ### Fixed
 
 - Pressing the switch shortcut again while the slide is still running now steers it to the new workspace, instead of switching underneath it and being reverted when it lands. Next and previous count from where the slide is heading. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))

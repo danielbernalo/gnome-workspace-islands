@@ -146,6 +146,7 @@ export default class WorkspaceIslands extends Extension {
                 window.disconnect(id);
         }
         this._windowSignals = null;
+        this._clearPendingDrops();
         this._pendingDrops = null;
 
         for (const [object, id] of this._signals ?? [])
@@ -217,6 +218,8 @@ export default class WorkspaceIslands extends Extension {
         // Raise the flag at the earliest hint: Mutter moves windows before monitors-changed re-emits.
         this._connect(global.backend.get_monitor_manager(), 'monitors-changing', () => {
             invalidateConnectors();
+            // Monitor indices shift, so a drop recorded against one no longer names the same monitor.
+            this._clearPendingDrops();
             this._layoutChanging = true;
             // Settle here too, or an announced then abandoned layout leaves the flag raised forever.
             this._scheduleSettle();
@@ -411,7 +414,6 @@ export default class WorkspaceIslands extends Extension {
             window.connect('unmanaged', () => {
                 // Everywhere: an unmanaged window has no meaningful monitor, and a stale entry gets minimized.
                 this._registry?.untrackEverywhere(window);
-                this._pendingDrops?.delete(window);
                 this._disconnectWindow(window);
                 this._indicator?.sync();
             }),
@@ -421,15 +423,13 @@ export default class WorkspaceIslands extends Extension {
         ];
 
         // Wayland sets the class after window-created; parking before the first show sends the window to the primary.
-        if (!window.get_wm_class()) {
-            let firstShow = true;
-            ids.push(window.connect('shown', () => {
-                if (!firstShow)
-                    return;
-
-                firstShow = false;
+        if (!window.get_wm_class() && window.is_hidden() && !window.minimized) {
+            const shownId = window.connect('shown', () => {
+                window.disconnect(shownId);
+                ids.splice(ids.indexOf(shownId), 1);
                 this._fileByRule(window);
-            }));
+            });
+            ids.push(shownId);
         }
 
         this._windowSignals.set(window, ids);
@@ -585,6 +585,10 @@ export default class WorkspaceIslands extends Extension {
     }
 
     _dropWindow(state, index, window, monitorIndex) {
+        // A late callback after disable() must degrade, not throw.
+        if (!this._pendingDrops)
+            return;
+
         if (!isManageable(window)) {
             this._log(`drop declined: "${window.get_title()}" is not a window ` +
                 'virtual workspaces can hold');
@@ -593,7 +597,7 @@ export default class WorkspaceIslands extends Extension {
 
         // A maximized window changes monitor only after its resize is acked, so file it on entered-monitor.
         if (window.get_monitor() !== monitorIndex) {
-            this._pendingDrops.set(window, { monitorIndex, index });
+            this._deferDrop(window, monitorIndex, index);
             window.move_to_monitor(monitorIndex);
             return;
         }
@@ -602,18 +606,46 @@ export default class WorkspaceIslands extends Extension {
     }
 
     _applyPendingDrop(window) {
-        const drop = this._pendingDrops.get(window);
-        if (!drop || window.get_monitor() !== drop.monitorIndex)
+        const drop = this._pendingDrops?.get(window);
+        if (!drop)
             return false;
 
-        this._pendingDrops.delete(window);
+        this._clearPendingDrop(window);
+
+        if (window.get_monitor() !== drop.monitorIndex)
+            return false;
 
         const state = this._registry.forWindow(window);
         if (!state)
             return false;
 
         this._placeDropped(state, drop.index, window);
+
+        // The overview rebuilt when the drop was requested, before the window was on this monitor.
+        state.notifyChanged();
         return true;
+    }
+
+    // The watch is one-shot and ours: a window on the primary has no tracked-window handlers to clean up.
+    _deferDrop(window, monitorIndex, index) {
+        this._clearPendingDrop(window);
+
+        const unmanagedId = window.connect('unmanaged', () => this._pendingDrops?.delete(window));
+        this._pendingDrops.set(window, { monitorIndex, index, unmanagedId });
+    }
+
+    _clearPendingDrop(window) {
+        const drop = this._pendingDrops?.get(window);
+        if (!drop)
+            return;
+
+        this._pendingDrops.delete(window);
+        window.disconnect(drop.unmanagedId);
+    }
+
+    _clearPendingDrops() {
+        for (const window of [...(this._pendingDrops?.keys() ?? [])])
+            this._clearPendingDrop(window);
     }
 
     _placeDropped(state, index, window) {

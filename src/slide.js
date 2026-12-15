@@ -89,7 +89,7 @@ class IslandsSlidePage extends Clutter.Actor {
 });
 
 // Known gap: indices are captured at gesture start and do not follow a dynamic-mode renumbering.
-const Slide = GObject.registerClass({
+export const Slide = GObject.registerClass({
     Properties: {
         'progress': GObject.ParamSpec.double(
             'progress', null, null,
@@ -298,6 +298,7 @@ export class SlideController {
             return false;
 
         if (this._session) {
+            // A swipe in hand owns the monitor: a keyboard switch meanwhile is swallowed, not queued.
             if (this._claimed)
                 return true;
 

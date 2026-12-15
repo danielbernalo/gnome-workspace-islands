@@ -39,6 +39,11 @@ export class MonitorState {
         return () => this._sizeListeners.delete(callback);
     }
 
+    // For views that mirror the arrangement: same subscription, for changes that are not a resize.
+    notifyChanged() {
+        this._notifySizeChanged();
+    }
+
     _notifySizeChanged() {
         for (const listener of this._sizeListeners)
             listener();

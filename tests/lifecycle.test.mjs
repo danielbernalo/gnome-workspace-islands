@@ -117,6 +117,16 @@ class ShellWindow extends FakeWindow {
         // The compositor's actor: Mutter makes it after the first window-entered-monitor.
         this.actor = null;
         this.deferMoves = false;
+        this.everShown = false;
+    }
+
+    is_hidden() {
+        return !this.everShown || this.minimized;
+    }
+
+    show() {
+        this.everShown = true;
+        this._signals.emit('shown');
     }
 
     get_compositor_private() {
@@ -287,7 +297,7 @@ function openNew({ wmClass, monitor = 1 }) {
 
     window._wmClass = wmClass;
     window._signals.emit('notify::wm-class');
-    window._signals.emit('shown');
+    window.show();
     return window;
 }
 
@@ -789,9 +799,10 @@ test('a window shown again later, with a new class, is not filed again', () => {
 
     window._wmClass = 'files';
     window._signals.emit('notify::wm-class');
-    window._signals.emit('shown');
+    window.show();
 
     assert.equal(state.indexOf(window), 0);
+    assert.equal(window.connectedSignals().includes('shown'), false, 'one-shot: gone after the first show');
     assert.equal(isShown(window), true);
 });
 
@@ -885,4 +896,93 @@ test('following an outside un-minimize skips the shell effect, only while slidin
     other.c.unminimize();
 
     assert.deepEqual(Main.wm.skippedEffects, []);
+});
+
+test('a window already on screen when first seen is never filed by a later class', () => {
+    const ext = makeExtension();
+    const state = ext._registry.forConnector('HDMI-1');
+    ruleFor(state, 'files', 2);
+    const window = new ShellWindow({ wmClass: null, monitor: 1 });
+    window.everShown = true;
+    windows.push(window);
+    display.emit('window-created', window);
+
+    assert.equal(window.connectedSignals().includes('shown'), false);
+
+    window._wmClass = 'files';
+    window._signals.emit('notify::wm-class');
+    window.show();
+
+    assert.equal(state.indexOf(window), 0);
+    assert.equal(isShown(window), true);
+});
+
+function deferredDrop({ connectors = ['HDMI-1'] } = {}) {
+    const ext = makeExtension({ connectors });
+    const state = ext._registry.forConnector('HDMI-1');
+    const window = openShown({ wmClass: 'files', monitor: 0 });
+    window.deferMoves = true;
+    ext._dropWindow(state, 2, window, 1);
+    return { ext, state, window };
+}
+
+test('placing a deferred drop tells the views, which refresh through the size subscription', () => {
+    const { state, window } = deferredDrop();
+    let refreshes = 0;
+    state.onSizeChanged(() => refreshes++);
+
+    assert.equal(refreshes, 0);
+
+    window.completeMove();
+
+    assert.equal(refreshes, 1, 'the strip is rebuilt once the window is really on the monitor');
+});
+
+test('a window closed before its move is acked leaves no pending drop behind', () => {
+    const { ext, window } = deferredDrop();
+    assert.equal(ext._pendingDrops.size, 1);
+
+    window._signals.emit('unmanaged');
+
+    assert.equal(ext._pendingDrops.size, 0);
+});
+
+test('a completed drop lets go of the one-shot unmanaged watch', () => {
+    const { window } = deferredDrop();
+    assert.deepEqual(window.connectedSignals(), ['unmanaged']);
+
+    window.completeMove();
+
+    assert.deepEqual(window.connectedSignals().sort(), ['notify::minimized', 'unmanaged']);
+});
+
+test('a drop whose window lands on another monitor is forgotten, not applied', () => {
+    const { ext, state, window } = deferredDrop({ connectors: ['HDMI-1', 'DP-1'] });
+
+    window.pendingMove = 2;
+    window.completeMove();
+
+    assert.equal(ext._pendingDrops.size, 0);
+    assert.equal(window.connectedSignals().filter(s => s === 'unmanaged').length, 1);
+    assert.notEqual(state.indexOf(window), 2, 'the old index is not applied to the wrong monitor');
+});
+
+test('a layout change forgets pending drops, since monitor indices shift', () => {
+    const { ext, window } = deferredDrop();
+
+    monitorManager.emit('monitors-changing');
+
+    assert.equal(ext._pendingDrops.size, 0);
+    assert.deepEqual(window.connectedSignals(), []);
+});
+
+test('a drop arriving after disable() degrades instead of throwing', () => {
+    const ext = makeExtension();
+    const state = ext._registry.forConnector('HDMI-1');
+    const window = openShown({ wmClass: 'files', monitor: 0 });
+    ext._pendingDrops = null;
+
+    assert.doesNotThrow(() => ext._dropWindow(state, 2, window, 1));
+    assert.equal(window.get_monitor(), 0, 'the window is left where it was');
+    assert.equal(state.indexOf(window), -1);
 });

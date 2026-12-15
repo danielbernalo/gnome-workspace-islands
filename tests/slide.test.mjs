@@ -2,7 +2,44 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { FakeWindow } from './support/fakes.mjs';
-import * as slideModule from '../src/slide.js';
+
+// Just enough toolkit for a Slide to be built: actors that remember their children.
+const inert = new Proxy(function () {}, {
+    get: (_target, key) => (key === 'then' ? undefined : inert),
+    apply: () => inert,
+    construct: () => inert,
+});
+const lenient = members => new Proxy(members, { get: (t, key) => (key in t ? t[key] : inert) });
+
+class FakeActor {
+    constructor(...args) {
+        this.children = [];
+        this._init(...args);
+    }
+
+    _init() {}
+    add_child(child) { this.children.push(child); }
+    add_constraint() {}
+    set_position() {}
+    connect() { return 1; }
+    get_text_direction() { return 1; }
+    notify() {}
+}
+
+globalThis.__wiFakes = {
+    'gi://GObject': {
+        default: lenient({ registerClass: (meta, klass) => klass ?? meta }),
+    },
+    'gi://Clutter': { default: lenient({ Actor: FakeActor }) },
+    'gi://St': {
+        default: lenient({
+            Widget: FakeActor,
+            ThemeContext: { get_for_stage: () => ({ scale_factor: 1 }) },
+        }),
+    },
+};
+
+const slideModule = await import('../src/slide.js');
 
 // Skips taking over the shell's SwipeTracker; tests hand in a fake tracker and controller.
 class SlideController extends slideModule.SlideController {
@@ -401,4 +438,29 @@ test('settling leaves alone a window that left the monitor mid-slide', () => {
 
     assert.equal(gone.minimized, false, 'no longer ours to park');
     assert.equal(parked.minimized, true);
+});
+
+test('a new slide has its fixed wallpaper page first, ahead of the sliding container', () => {
+    installShell();
+    const slide = new slideModule.Slide({ index: 1, width: 100, height: 100 }, [0, 1]);
+
+    assert.equal(slide.children.length, 2);
+    assert.equal(Array.isArray(slide.children[0]._clones), true, 'a page');
+    assert.equal(slide.children[1], slide._container);
+    assert.equal(slide._container.children.length, 2, 'the fixed page is not one of the sliding ones');
+    assert.equal(slide.children[0] === slide._container.children[0], false);
+});
+
+test('a keyboard switch during a held swipe is swallowed, not queued or applied underneath', () => {
+    const stateA = fakeState([[], [], []], 0);
+    const { controller, commits } = setup({ states: { 1: stateA } });
+    const slide = slidingTo(controller, stateA, [0, 1, 2], 1);
+    controller._claimed = true;
+
+    const handled = controller.animateSwitch(stateA, 2, true);
+
+    assert.equal(handled, true, 'reported as handled so the caller does not commit');
+    assert.deepEqual(slide.eased, []);
+    assert.deepEqual(commits, []);
+    assert.equal(controller._session.slide, slide);
 });
