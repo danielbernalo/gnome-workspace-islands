@@ -348,13 +348,7 @@ class IslandsWorkspacesView extends ExtraWorkspaceView {
         this._unsubscribeSize = state.onSizeChanged(() => this._scheduleRefresh());
 
         this._refreshAfterDrag = false;
-        Main.overview.connectObject('window-drag-end', () => {
-            if (!this._refreshAfterDrag)
-                return;
-
-            this._refreshAfterDrag = false;
-            this._scheduleRefresh();
-        }, this);
+        Main.overview.connectObject('window-drag-end', () => this._onWindowDragEnd(), this);
 
         this.connect('destroy', () => {
             if (this._refreshId) {
@@ -381,8 +375,17 @@ class IslandsWorkspacesView extends ExtraWorkspaceView {
 
         for (const [position, page] of this._pages.entries()) {
             if (position !== index && page.containsMetaWindow(window))
-                page._doRemoveWindow(window);
+                page._doRemoveWindow?.(window);
         }
+    }
+
+    // WorkspacesViewBase._inDrag guards the rebuild: it is cleared on this same signal, connected earlier.
+    _onWindowDragEnd() {
+        if (!this._refreshAfterDrag)
+            return;
+
+        this._refreshAfterDrag = false;
+        this._scheduleRefresh();
     }
 
     _scheduleRefresh() {

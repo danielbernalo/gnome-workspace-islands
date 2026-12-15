@@ -306,3 +306,99 @@ test('the key focus watch is connected, and dropped on destroy()', () => {
 
     assert.equal(watching(), 0);
 });
+
+function slidingTo(controller, state, pages, target, { revealed = [] } = {}) {
+    const slide = fakeSlide(pages, pages.indexOf(state.activeIndex));
+    controller._session = { state, slide, revealed, gesture: false, target };
+    return slide;
+}
+
+test('a switch asked for mid-slide retargets it and lands there once', () => {
+    const stateA = fakeState([[], [], []], 0);
+    const { controller, commits } = setup({ states: { 1: stateA } });
+    const slide = slidingTo(controller, stateA, [0, 1, 2], 1);
+
+    const handled = controller.animateSwitch(stateA, 2, true);
+
+    assert.equal(handled, true);
+    assert.equal(controller.targetFor(stateA), 2);
+    assert.equal(slide.eased.at(-1).value, 2, 'heads for the new page');
+    assert.deepEqual(commits, [], 'nothing commits underneath the running slide');
+
+    slide.eased.at(-1).params.onComplete();
+
+    assert.deepEqual(commits.map(({ index }) => index), [2], 'one commit, on the last request');
+    assert.equal(controller._session, null);
+});
+
+test('a retarget to a page the slide lacks rebuilds it with that page appended', () => {
+    const stateA = fakeState([[], [], []], 0);
+    const { controller } = setup({ states: { 1: stateA } });
+    const slide = slidingTo(controller, stateA, [0, 1], 1);
+    slide.progress = 0.4;
+    const rebuilt = [];
+    controller._build = (_state, pages) => {
+        rebuilt.push(pages);
+        return { slide: fakeSlide(pages), revealed: [] };
+    };
+
+    controller.animateSwitch(stateA, 2, true);
+
+    assert.deepEqual(rebuilt, [[0, 1, 2]]);
+    assert.equal(slide.destroyed, true);
+    assert.equal(controller._session.slide.progress, 0.4, 'picks up where the old slide was');
+    assert.equal(controller._session.slide.eased.at(-1).value, 2);
+});
+
+test('a retarget backwards puts the new page first and shifts the progress with it', () => {
+    const stateA = fakeState([[], [], []], 2);
+    const { controller } = setup({ states: { 1: stateA } });
+    const slide = slidingTo(controller, stateA, [1, 2], 1);
+    slide.progress = 0.75;
+    controller._build = (_state, pages) => ({ slide: fakeSlide(pages), revealed: [] });
+
+    controller.animateSwitch(stateA, 0, false);
+
+    assert.deepEqual(controller._session.slide.indices, [0, 1, 2]);
+    assert.equal(controller._session.slide.progress, 1.75);
+});
+
+test('a switch on another monitor completes the running slide before starting its own', () => {
+    const stateA = fakeState([[], []], 0);
+    const stateB = fakeState([[], []], 0);
+    const { controller, commits } = setup({ states: { 1: stateA, 2: stateB } });
+    const slide = slidingTo(controller, stateA, [0, 1], 1);
+    controller._prepare = () => null;
+
+    controller.animateSwitch(stateB, 1, true);
+
+    assert.equal(slide.transitionsRemoved, 1);
+    assert.deepEqual(commits.map(({ state, index }) => [state, index]), [[stateA, 1]]);
+});
+
+test('targetFor() is null with no slide, another monitor, or a swipe in hand', () => {
+    const stateA = fakeState([[], []], 0);
+    const stateB = fakeState([[], []], 0);
+    const { controller } = setup({ states: { 1: stateA } });
+
+    assert.equal(controller.targetFor(stateA), null);
+
+    slidingTo(controller, stateA, [0, 1], 1);
+    assert.equal(controller.targetFor(stateA), 1);
+    assert.equal(controller.targetFor(stateB), null);
+
+    controller._claimed = true;
+    assert.equal(controller.targetFor(stateA), null);
+});
+
+test('settling leaves alone a window that left the monitor mid-slide', () => {
+    const gone = new ShownWindow();
+    const parked = new ShownWindow();
+    const stateA = fakeState([[parked], [], []], 1);
+    const { controller } = setup({ states: { 1: stateA } });
+
+    controller._settle({ state: stateA, revealed: [gone, parked] }, 1);
+
+    assert.equal(gone.minimized, false, 'no longer ours to park');
+    assert.equal(parked.minimized, true);
+});

@@ -169,6 +169,7 @@ export class MonitorState {
     }
 
     // The placement note outranks the app rule; rule-first collapses an app's windows after a resume.
+    // trustRules is off for a relocated window: a move is a statement about now, not about the app.
     track(window, index = -1, { trustPlacement = true, trustRules = true } = {}) {
         // Refused here, not only by callers: every way into a group, overview drops included, ends here.
         if (this.indexOf(window) !== -1 || !isManageable(window))

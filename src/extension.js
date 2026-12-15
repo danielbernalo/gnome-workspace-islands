@@ -50,7 +50,6 @@ export default class WorkspaceIslands extends Extension {
         this._signals = [];
         this._settleId = 0;
         this._layoutChanging = false;
-        this._grabbed = new Set();
         this._pendingDrops = new Map();
         this._keys = new Keybindings(this._settings);
 
@@ -147,7 +146,6 @@ export default class WorkspaceIslands extends Extension {
                 window.disconnect(id);
         }
         this._windowSignals = null;
-        this._grabbed = null;
         this._pendingDrops = null;
 
         for (const [object, id] of this._signals ?? [])
@@ -210,16 +208,6 @@ export default class WorkspaceIslands extends Extension {
 
         this._connect(global.display, 'window-entered-monitor', (_d, _index, window) => {
             this._onWindowEnteredMonitor(window);
-        });
-
-        this._connect(global.display, 'grab-op-begin', (_d, window) => {
-            if (window)
-                this._grabbed.add(window);
-        });
-
-        this._connect(global.display, 'grab-op-end', (_d, window) => {
-            if (window)
-                this._grabbed.delete(window);
         });
 
         this._connect(global.display, 'window-left-monitor', (_d, _index, window) => {
@@ -410,10 +398,10 @@ export default class WorkspaceIslands extends Extension {
         if (!state)
             return;
 
-        const moving = !trustPlacement &&
-            (this._grabbed.has(window) || window.has_focus());
+        // Mutter announces a new window before it has an actor; one that has is being relocated, not opened.
+        const relocated = !trustPlacement && window.get_compositor_private() !== null;
 
-        state.track(window, index, { trustPlacement, trustRules: !moving });
+        state.track(window, index, { trustPlacement, trustRules: !relocated });
         this._indicator?.sync();
 
         if (this._windowSignals.has(window))
@@ -423,7 +411,6 @@ export default class WorkspaceIslands extends Extension {
             window.connect('unmanaged', () => {
                 // Everywhere: an unmanaged window has no meaningful monitor, and a stale entry gets minimized.
                 this._registry?.untrackEverywhere(window);
-                this._grabbed?.delete(window);
                 this._pendingDrops?.delete(window);
                 this._disconnectWindow(window);
                 this._indicator?.sync();
@@ -433,7 +420,36 @@ export default class WorkspaceIslands extends Extension {
             }),
         ];
 
+        // Wayland sets the class after window-created; parking before the first show sends the window to the primary.
+        if (!window.get_wm_class()) {
+            let firstShow = true;
+            ids.push(window.connect('shown', () => {
+                if (!firstShow)
+                    return;
+
+                firstShow = false;
+                this._fileByRule(window);
+            }));
+        }
+
         this._windowSignals.set(window, ids);
+    }
+
+    _fileByRule(window) {
+        const state = this._registry?.forWindow(window);
+        const index = state?.indexForApp(window) ?? -1;
+        if (index < 0 || state.indexOf(window) === -1 || index === state.indexOf(window))
+            return;
+
+        // Parking a window that is just appearing should not animate it away.
+        if (index !== state.activeIndex)
+            skipEffect(window);
+
+        state.moveWindowTo(window, index);
+
+        this._afterChange(
+            `filed "${window.get_title()}" by its app rule on virtual workspace ` +
+            `${index + 1} of ${state.connector}`);
     }
 
     // Outside un-minimizes (app switcher, dash, notifications) are followed, not fought.
@@ -456,6 +472,7 @@ export default class WorkspaceIslands extends Extension {
         this._log(`following un-minimize to virtual workspace ${index + 1} ` +
             `on ${state.connector}`);
 
+        // The slide already shows the arrival; the shell's un-minimize effect would play under it.
         if (this._settings.get_boolean('switch-animation'))
             skipEffect(window);
 
@@ -574,6 +591,7 @@ export default class WorkspaceIslands extends Extension {
             return;
         }
 
+        // A maximized window changes monitor only after its resize is acked, so file it on entered-monitor.
         if (window.get_monitor() !== monitorIndex) {
             this._pendingDrops.set(window, { monitorIndex, index });
             window.move_to_monitor(monitorIndex);

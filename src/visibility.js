@@ -69,6 +69,7 @@ export function reveal(window) {
     }
 }
 
+// Main.wm.skipNextEffect is public API, consulted by _shouldAnimateActor, so no injection is needed.
 export function skipEffect(window) {
     const actor = window.get_compositor_private();
     if (actor)

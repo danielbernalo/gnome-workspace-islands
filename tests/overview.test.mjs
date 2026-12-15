@@ -110,6 +110,26 @@ class FakeSwipeTracker {
 }
 
 class Workspace {
+    constructor() {
+        this.stateAdjustment = { value: 0 };
+        this.windows = new Set();
+    }
+
+    containsMetaWindow(window) {
+        return this.windows.has(window);
+    }
+
+    // As the shell has it: the drop target keeps DND alive until the preview is gone.
+    _doRemoveWindow(window) {
+        this.windows.delete(window);
+    }
+
+    destroy() {
+        this.destroyed = true;
+    }
+
+    set_scale() {}
+
     _shouldLeaveOverview() {
         return 'original';
     }
@@ -150,6 +170,15 @@ globalThis.global = {
 
 fakes['gi://Clutter'] = { default: Clutter };
 fakes['gi://GObject'] = { default: { registerClass: klass => klass } };
+const idle = [];
+fakes['gi://GLib'] = {
+    default: {
+        PRIORITY_DEFAULT_IDLE: 0,
+        SOURCE_REMOVE: false,
+        idle_add: (_priority, callback) => idle.push(callback),
+        Source: { remove() {} },
+    },
+};
 fakes['gi://Shell'] = {
     default: { ActionMode: { OVERVIEW: 1 }, util_set_hidden_from_pick() {} },
 };
@@ -170,13 +199,21 @@ fakes['resource:///org/gnome/shell/ui/workspace.js'] = {
     WorkspaceBackground: class { _updateRoundedClipBounds() {} },
 };
 fakes['resource:///org/gnome/shell/ui/workspacesView.js'] = {
-    ExtraWorkspaceView: class {},
+    ExtraWorkspaceView: class {
+        // As the shell has it: the page being shown mirrors the overview state.
+        _updateWorkspaceMode() {
+            const progress = Math.min(Math.max(this._overviewAdjustment.value, 0), 1);
+            this._workspace.stateAdjustment.value = progress;
+        }
+    },
     SecondaryMonitorDisplay: class { _updateWorkspacesView() {} },
     WorkspacesDisplay: class { _onScrollEvent() {} },
 };
 fakes['resource:///org/gnome/shell/misc/util.js'] = {
     lerp: (start, end, progress) => start + progress * (end - start),
 };
+
+class FakeWorkspacePage extends Workspace {}
 
 const Overview = await import('../src/overview.js');
 const { VirtualWorkspacesView, VIRTUAL } = await import('../src/workspacesView.js');
@@ -216,6 +253,7 @@ function fakePage() {
             this.left++;
         },
         set_scale() {},
+        destroy() {},
         get_preferred_width: () => [0, 1000],
         allocate_align_fill(box) {
             this.box = box;
@@ -546,4 +584,121 @@ test('RTL mid-row: the active page is centred, earlier ones to its right', () =>
     view.text_direction = Clutter.TextDirection.RTL;
 
     assert.deepEqual(allocate(view), [1520, 460, -600]);
+});
+
+function pagesTop(view) {
+    allocate(view);
+    return view._pages.map(page => page.box.y1);
+}
+
+// Strip 119 (11% of 1080) plus a 16px gap, at scale 1.
+test('the gap under the strip is zero while the overview is hidden', () => {
+    const { view } = fakeView();
+    view._overviewAdjustment.value = 0;
+
+    assert.deepEqual(pagesTop(view), [0, 0, 0]);
+});
+
+test('the strip and its gap are fully reserved at the window picker', () => {
+    const { view } = fakeView();
+    view._overviewAdjustment.value = 1;
+
+    assert.deepEqual(pagesTop(view), [135, 135, 135]);
+});
+
+test('the strip and its gap grow together with the overview', () => {
+    const { view } = fakeView();
+    view._overviewAdjustment.value = 0.5;
+
+    assert.deepEqual(pagesTop(view), [68, 68, 68]);
+});
+
+test('past the window picker the reservation stops growing', () => {
+    const { view } = fakeView();
+    view._overviewAdjustment.value = 2;
+
+    assert.deepEqual(pagesTop(view), [135, 135, 135]);
+});
+
+function rebuildable({ size = 2, overview = 1 } = {}) {
+    const { view, state } = fakeView({ size });
+    Object.assign(view, {
+        _monitorIndex: 1,
+        _thumbnails: { opacity: 0, heightFor: h => h, allocate() {}, setActive() {} },
+        insert_child_below() {},
+        queue_relayout() {},
+    });
+    view._overviewAdjustment.value = overview;
+    return { view, state };
+}
+
+test('rebuilt pages take the overview state, and the strip its opacity', () => {
+    const { view } = rebuildable({ size: 3, overview: 1 });
+
+    view._rebuildPages();
+
+    assert.equal(view._pages.length, 3);
+    assert.deepEqual(view._pages.map(page => page.stateAdjustment.value), [1, 1, 1]);
+    assert.equal(view._thumbnails.opacity, 255);
+});
+
+test('rebuilt pages at the hidden state stay hidden', () => {
+    const { view } = rebuildable({ size: 2, overview: 0 });
+
+    view._rebuildPages();
+
+    assert.deepEqual(view._pages.map(page => page.stateAdjustment.value), [0, 0]);
+    assert.equal(view._thumbnails.opacity, 0);
+});
+
+test('a drop releases the dragged preview from the page it came from', () => {
+    const { view, state } = rebuildable({ size: 3 });
+    const window = {};
+    const dropped = [];
+    view._onDrop = (index, w) => {
+        state.indexOf = () => index;
+        dropped.push([index, w]);
+    };
+    view._pages = [1, 2, 3].map(() => new FakeWorkspacePage());
+    view._pages[0].windows.add(window);
+    view._pages[2].windows.add(window);
+
+    view._drop(2, window, 1);
+
+    assert.deepEqual(dropped, [[2, window]]);
+    assert.equal(view._pages[0].containsMetaWindow(window), false, 'the source page lets go');
+    assert.equal(view._pages[2].containsMetaWindow(window), true, 'the target keeps its own');
+});
+
+test('a rebuild asked for during a drag waits for the drag to end', () => {
+    const { view } = rebuildable({ size: 2 });
+    let rebuilds = 0;
+    view._rebuildPages = () => rebuilds++;
+    view._thumbnails.rebuild = () => {};
+    idle.length = 0;
+    view._inDrag = true;
+
+    view._scheduleRefresh();
+    idle.shift()();
+
+    assert.equal(rebuilds, 0, 'the actors DND holds are not destroyed');
+    assert.equal(view._refreshAfterDrag, true);
+
+    view._inDrag = false;
+    view._scheduleRefresh();
+    idle.shift()();
+
+    assert.equal(rebuilds, 1);
+});
+
+test('the window-drag-end of the overview runs the rebuild it held back', () => {
+    const { view } = rebuildable({ size: 2 });
+    const scheduled = [];
+    view._scheduleRefresh = () => scheduled.push(true);
+    view._refreshAfterDrag = true;
+
+    view._onWindowDragEnd();
+    view._onWindowDragEnd();
+
+    assert.equal(scheduled.length, 1, 'once, and not again with nothing held back');
 });

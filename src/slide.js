@@ -106,6 +106,7 @@ const Slide = GObject.registerClass({
         this._monitor = monitor;
         this.add_constraint(new Layout.MonitorConstraint({ index: monitor.index }));
 
+        // A fixed wallpaper behind the pages keeps the gaps between them opaque.
         this.add_child(new Page(monitor));
 
         this._container = new Clutter.Actor();
@@ -321,6 +322,7 @@ export class SlideController {
         return true;
     }
 
+    // Where a running slide is heading; relative shortcuts and no-op checks count from it, not the screen.
     targetFor(state) {
         const session = this._session;
         if (!session || session.state !== state || this._claimed)
@@ -340,6 +342,7 @@ export class SlideController {
             });
     }
 
+    // Retarget in place: a switch committed under a running slide is reverted by that slide's own commit.
     _retarget(index, forward) {
         const session = this._session;
         const { state } = session;
@@ -501,7 +504,8 @@ export class SlideController {
             this._cancel();
     }
 
-    // switchTo() only touches the left and entered workspaces; a third preview must be re-hidden.
+    // switchTo() only touches the left and entered workspaces, so a third preview must be re-hidden;
+    // a window that left the monitor mid-slide is no longer ours to park.
     _settle(session, index) {
         for (const window of session.revealed) {
             const at = session.state.indexOf(window);

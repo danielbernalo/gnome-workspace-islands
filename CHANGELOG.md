@@ -4,6 +4,19 @@ Every release of Workspace Islands, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions are the
 `version-name` in `src/metadata.json`.
 
+## [Unreleased]
+
+### Fixed
+
+- Pressing the switch shortcut again while the slide is still running now steers it to the new workspace, instead of switching underneath it and being reverted when it lands. Next and previous count from where the slide is heading. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))
+- Following a window you un-minimized from outside no longer plays the shell's un-minimize effect under the slide. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))
+- Dropping a window from another monitor on a workspace in the overview files it where you dropped it even when the window is maximized, since Mutter moves those only after a resize. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))
+- A window you move onto a secondary monitor lands on the workspace you are looking at instead of vanishing onto its app's saved workspace. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))
+- A new window of an app with a saved workspace opens there on Wayland, where its app id only arrives after the window is created. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))
+- Overview: pages rebuilt after a drop or a resize keep the overview's state instead of reappearing at full size, a dropped window no longer leaves the drag stuck, and the pages are not rebuilt while a drag is in progress. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))
+- The slide keeps a wallpaper behind the pages so the gap between them stays opaque, and no longer minimizes a window that left the monitor mid-slide. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))
+- Overview: a gap between the thumbnail strip and the pages that opens and closes with the overview, so windows still start and end where they really are. ([#19](https://github.com/danielbernalo/gnome-workspace-islands/pull/19))
+
 ## [0.1.3] - 2026-11-23
 
 ### Added

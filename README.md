@@ -271,7 +271,7 @@ machinery decides which monitor a swipe belongs to in a place extensions cannot
 reach. Every seam below exists because there is no supported way to do the same
 thing.
 
-Twelve of them, in four files:
+Fourteen of them, in five files:
 
 | Seam | File | Why |
 | --- | --- | --- |
@@ -283,6 +283,8 @@ Twelve of them, in four files:
 | `WorkspacesDisplay._onScrollEvent` | `overview.js` | Wheel scrolling is declined for non-primary monitors |
 | `WindowManager.handleWorkspaceScroll` | `scroll.js` | Super + wheel over a secondary monitor switches that monitor's virtual workspace, not the native one |
 | `WindowSwitcherPopup._getWindowList` | `altTab.js` | Keeps parked windows out of the window switcher |
+| `Workspace._doRemoveWindow` | `workspacesView.js` | Called on the page a preview was dragged from, so a drop ends its drag at once instead of after the rebuild |
+| `WorkspacesViewBase._inDrag` | `workspacesView.js` | Read to hold the page rebuild back until the drag ends; rebuilding mid-drag destroys the actors DND is holding |
 | Two `SwipeTracker` replacements | `overview.js`, `slide.js` | See below |
 
 Each override degrades rather than throws: a missing method costs a feature and
@@ -442,8 +444,8 @@ and returns. A missing method costs a feature — the overview falls back to the
 shell's own view, the gesture goes away — and never takes the session with it.
 
 Where to look is not a mystery either: all of the seams live in `src/overview.js`,
-`src/slide.js`, `src/scroll.js` and `src/altTab.js`, each with a comment saying why
-that seam and not another.
+`src/slide.js`, `src/scroll.js`, `src/altTab.js` and `src/workspacesView.js`, each with a
+comment saying why that seam and not another.
 
 ## Contributing
 
