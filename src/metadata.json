@@ -3,13 +3,14 @@
   "name": "Workspace Islands",
   "description": "Independent per-monitor workspaces for GNOME Shell — rotate workspaces on one monitor without touching the others. No tiling.",
   "shell-version": [
-    "50"
+    "50",
+    "51"
   ],
   "session-modes": [
     "user",
     "unlock-dialog"
   ],
-  "version-name": "0.1.2",
+  "version-name": "0.1.3",
   "settings-schema": "org.gnome.shell.extensions.workspace-islands",
   "gettext-domain": "workspace-islands",
   "url": "https://github.com/danielbernalo/gnome-workspace-islands"

@@ -1,41 +1,4 @@
-/**
- * Alt+Tab integration.
- *
- * Windows parked on an inactive virtual workspace are minimized, and GNOME
- * happily lists minimized windows. Left alone, Alt+Tab offers windows that
- * appear to be on this screen but belong to another arrangement.
- *
- * Two switchers, two different treatments — because only one of them can be
- * reached cleanly:
- *
- *   WindowSwitcherPopup   exported, with a `_getWindowList()` seam. Filtered
- *                         here: hidden windows simply aren't offered.
- *
- *   AppSwitcherPopup      exported, so `show()` is a seam — but the list it
- *                         shows comes from `AppSwitcher`, a module-private
- *                         `const` built inline in that popup's constructor.
- *                         Rather than reimplement that constructor, the items
- *                         it already built are re-ordered before the popup
- *                         appears.
- *
- * The app switcher is not filtered at all, and that is the behaviour this
- * extension wants: an outside un-minimize is treated as intent. Pick a window
- * from virtual workspace 2 by any means — app switcher, dash, a notification
- * — and that monitor switches to workspace 2 and takes you there. Filtering
- * hides the window and leaves the user wondering where it went; following
- * takes them to it.
- *
- * Its order is a different matter. `shell_app_compare` sorts an app whose
- * windows are all minimized behind every app that has a visible window, and
- * parking is minimizing — so the app you just left drops to the end of the
- * list the moment it is parked, and Alt+Tab stops returning to it. The
- * `alt-tab-mru-order` setting sorts the list by most recent use instead; see
- * reorderAppSwitcher().
- *
- * Uses InjectionManager rather than hand-rolled save/restore: it is the
- * supported seam for overriding shell methods and restores everything on
- * clear(), which is exactly the cleanup contract disable() has to honour.
- */
+// AppSwitcher is module-private and left unfiltered; outside un-minimizes are followed instead.
 
 import Meta from 'gi://Meta';
 
@@ -70,8 +33,6 @@ export function unpatch() {
 function patchWindowSwitcher() {
     const proto = AltTab.WindowSwitcherPopup?.prototype;
 
-    // Never assume the seam is there. A shell update that renames or drops it
-    // must degrade to "Alt+Tab is unfiltered", not to a broken extension.
     if (!proto || typeof proto._getWindowList !== 'function') {
         console.warn('workspace-islands: WindowSwitcherPopup._getWindowList not ' +
             'found — Alt+Tab will list windows from inactive workspaces');

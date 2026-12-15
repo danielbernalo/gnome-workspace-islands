@@ -5,16 +5,24 @@ on:
     branches: [main]
   pull_request:
 
+# Static checks only read the tree. Without this the token gets whatever the
+# repository default is, which may include write access.
+permissions:
+  contents: read
+
 jobs:
   check:
     name: Static checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      # Pinned by commit, not tag: a tag can be moved to different code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '20'
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
 
       - name: Install GLib tools
         run: sudo apt-get update && sudo apt-get install -y libglib2.0-bin
@@ -29,6 +37,11 @@ jobs:
             node --check "/tmp/$(basename "${f%.js}").mjs" || fail=1
           done
           exit $fail
+
+      # The model is plain JavaScript and runs under Node with the shell
+      # imports stubbed. This is where regressions in it are caught.
+      - name: Unit tests
+        run: make test
 
       # The release workflow is never exercised by CI until a tag exists, so a
       # YAML error in it stays invisible until the moment it matters. One did.
@@ -83,6 +96,9 @@ jobs:
           if not re.fullmatch(r'(?!^[. ]+$)[a-zA-Z0-9 .]{1,16}', name):
               sys.exit(f'version-name {name!r} fails the documented pattern')
 
+          if not re.search(rf'^## \[{re.escape(name)}\]', pathlib.Path('CHANGELOG.md').read_text(), re.M):
+              sys.exit(f'CHANGELOG.md has no entry for version-name {name!r}')
+
           print(f'ok: {defined} @ {name}')
           EOF
 
@@ -109,4 +125,6 @@ jobs:
       # It once shipped 2 of 12, because `gnome-extensions pack` drops whatever
       # is not named with --extra-source and warns about none of it.
       - name: Bundle builds and is complete
-        run: make pack
+        run: |
+          make pack
+          sha256sum *.shell-extension.zip
