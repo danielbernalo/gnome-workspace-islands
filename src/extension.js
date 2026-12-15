@@ -79,7 +79,7 @@ export default class WorkspaceIslands extends Extension {
                 this._indicator?.setPreview(state, value),
         });
 
-        AltTabFilter.patch();
+        AltTabFilter.patch({ settings: this._settings });
 
         ScrollFilter.patch({
             getState: () => this._registry?.forPointerMonitor() ?? null,

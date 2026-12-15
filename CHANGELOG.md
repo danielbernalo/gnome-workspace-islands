@@ -4,6 +4,12 @@ Every release of Workspace Islands, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions are the
 `version-name` in `src/metadata.json`.
 
+## [Unreleased]
+
+### Added
+
+- Alt+Tab sorts apps by most recent use, so the app you just left is the one it returns to. GNOME sorts an app whose windows are all minimized behind every visible one, and parking a window minimizes it. A new **Alt+Tab order** switch in preferences turns it off. ([#15](https://github.com/danielbernalo/gnome-workspace-islands/issues/15), [#17](https://github.com/danielbernalo/gnome-workspace-islands/pull/17))
+
 ## [0.1.3] - 2026-11-23
 
 ### Added
