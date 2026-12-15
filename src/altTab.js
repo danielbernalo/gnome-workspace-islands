@@ -1,6 +1,4 @@
-// AppSwitcher is module-private and left unfiltered; outside un-minimizes are followed instead.
-
-import Meta from 'gi://Meta';
+// AppSwitcher is module-private and left unfiltered (outside un-minimizes are followed); only its order changes.
 
 import { InjectionManager } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as AltTab from 'resource:///org/gnome/shell/ui/altTab.js';
@@ -10,11 +8,6 @@ import { isHiddenByUs } from './visibility.js';
 let injector = null;
 let extensionSettings = null;
 
-/**
- * @param {object} opts
- * @param {Gio.Settings} opts.settings the extension's settings, read live so
- *   the preference takes effect without a session restart
- */
 export function patch({ settings }) {
     extensionSettings = settings;
 
@@ -47,13 +40,7 @@ function patchWindowSwitcher() {
     });
 }
 
-/**
- * Re-order the popup before it is shown.
- *
- * `show()` rather than `_init`: the popup is constructed and shown in the same
- * breath, and touching the items the constructor already built needs no access
- * to the module-private `AppSwitcher` at all.
- */
+// The app switcher is built inside AppSwitcherPopup's constructor, so its items are re-ordered once built.
 function patchAppSwitcher() {
     const proto = AltTab.AppSwitcherPopup?.prototype;
 
@@ -73,77 +60,39 @@ function patchAppSwitcher() {
     });
 }
 
-/**
- * Sort the popup's apps by most recent use.
- *
- * GNOME's own order is `shell_app_compare`'s: an app with a visible window
- * comes before one whose windows are all minimized, and within each group the
- * most recently used comes first. Parking a window minimizes it, so that rule
- * moves a parked app behind everything still on screen the moment it is parked
- * — which is exactly the app Alt+Tab is supposed to return to.
- *
- * The sort is in place because the popup's `_items` and the switcher list's
- * own `_items` — the actors actually laid out — start as the same array. Both
- * have to move together, or the highlight would follow one order and the eye
- * the other.
- */
+// Icons, boxes and arrows are parallel arrays in the shell, so all three take the same permutation.
 function reorderAppSwitcher(popup) {
     const switcherList = popup?._switcherList;
-    const apps = popup?._items;
+    const icons = popup?._items;
     const boxes = switcherList?._items;
+    const arrows = switcherList?._arrows;
+    const list = switcherList?._list;
 
-    if (!apps || !boxes || apps.length !== boxes.length || apps.length < 2)
+    if (!icons || !boxes || !arrows || typeof list?.set_child_at_index !== 'function')
         return;
 
-    const ranks = mruRanks();
-    const items = apps.map((icon, index) => [icon, boxes[index]]);
+    if (icons.length < 2 || boxes.length !== icons.length || arrows.length !== icons.length)
+        return;
 
-    items.sort((a, b) => rankOf(a[0], ranks) - rankOf(b[0], ranks));
+    const order = icons.map((_icon, index) => index);
+    order.sort((a, b) => lastUsed(icons[b]) - lastUsed(icons[a]));
 
-    for (let index = 0; index < items.length; index++) {
-        const [icon, box] = items[index];
-
-        apps[index] = icon;
-        boxes[index] = box;
-        switcherList._list.set_child_at_index(box, index);
-    }
-}
-
-/** The app's windows, in MRU order, as the switcher cached them. */
-function windowsOf(icon) {
-    return icon.cachedWindows ?? [];
-}
-
-/**
- * Where each window sits in the switcher's own MRU list.
- *
- * Attached dialogs are ranked as their parent, exactly the way the switcher
- * folds them in when it builds its list, so a dialog cannot pull its app away
- * from where the main window sits.
- */
-function mruRanks() {
-    const ranks = new Map();
-    let index = 0;
-
-    for (const window of global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)) {
-        const parent = window.is_attached_dialog()
-            ? window.get_transient_for()
-            : window;
-
-        if (parent && !ranks.has(parent))
-            ranks.set(parent, index);
-
-        index++;
+    for (const array of [icons, boxes, arrows]) {
+        const sorted = order.map(index => array[index]);
+        sorted.forEach((item, index) => {
+            array[index] = item;
+        });
     }
 
-    return ranks;
+    boxes.forEach((box, index) => list.set_child_at_index(box, index));
 }
 
-function rankOf(icon, ranks) {
-    let best = Infinity;
+// get_tab_list sinks minimized windows, so it cannot rank parked apps; the user time is what the shell itself compares.
+function lastUsed(icon) {
+    let latest = 0;
 
-    for (const window of windowsOf(icon))
-        best = Math.min(best, ranks.get(window) ?? Infinity);
+    for (const window of icon.cachedWindows ?? [])
+        latest = Math.max(latest, window.get_user_time());
 
-    return best;
+    return latest;
 }

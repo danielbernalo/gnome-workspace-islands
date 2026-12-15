@@ -114,15 +114,7 @@ export default class WorkspaceIslandsPreferences extends ExtensionPreferences {
         return group;
     }
 
-    /**
-     * The one setting that reaches outside the workspaces themselves.
-     *
-     * Parking a window minimizes it, and GNOME's app switcher sorts an app
-     * whose windows are all minimized behind everything still on screen — so
-     * the app you just left stops being the app Alt+Tab returns to. It gets a
-     * switch rather than an assumption, because it changes how something
-     * outside the workspaces behaves.
-     */
+    // The one setting that reaches outside the workspaces: it reorders GNOME's own switcher.
     _applicationsGroup(settings) {
         const group = new Adw.PreferencesGroup({
             title: _('Applications'),

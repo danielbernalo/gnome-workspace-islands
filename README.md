@@ -258,7 +258,7 @@ src/
 ├── persistence.js    saved arrangement across sessions and hotplug
 ├── indicator.js      takes over the panel's own workspace dots
 ├── switcherPopup.js  on-screen dots, on the monitor that switched
-├── altTab.js         window-switcher filtering
+├── altTab.js         Alt+Tab filtering and ordering
 ├── overview.js       the shell seams the overview needs
 ├── workspacesView.js scrolling pages and thumbnail strip, ported
 ├── prefs.js          GTK4/Adwaita preferences (separate process)
@@ -279,7 +279,7 @@ machinery decides which monitor a swipe belongs to in a place extensions cannot
 reach. Every seam below exists because there is no supported way to do the same
 thing.
 
-Twelve of them, in four files:
+Thirteen of them, in four files:
 
 | Seam | File | Why |
 | --- | --- | --- |
@@ -291,6 +291,7 @@ Twelve of them, in four files:
 | `WorkspacesDisplay._onScrollEvent` | `overview.js` | Wheel scrolling is declined for non-primary monitors |
 | `WindowManager.handleWorkspaceScroll` | `scroll.js` | Super + wheel over a secondary monitor switches that monitor's virtual workspace, not the native one |
 | `WindowSwitcherPopup._getWindowList` | `altTab.js` | Keeps parked windows out of the window switcher |
+| `AppSwitcherPopup.show` | `altTab.js` | The app switcher is built privately in the popup's constructor, so its items are re-ordered by most recent use just before it is shown |
 | Two `SwipeTracker` replacements | `overview.js`, `slide.js` | See below |
 
 Each override degrades rather than throws: a missing method costs a feature and
@@ -481,7 +482,7 @@ Three things that cost time if you do not know them:
 
 ## Deliberately not built
 
-**Filtering the app switcher.** `AppSwitcher` is a module-private const built inline inside its popup's constructor; patching it means reimplementing that constructor. Instead, an outside un-minimize is treated as intent: pick a window from workspace 2 via Alt+Tab, the dash or a notification, and that monitor switches to workspace 2 and takes you there. Better behaviour than hiding it, at none of the risk.
+**Filtering the app switcher.** `AppSwitcher` is a module-private const built inline inside its popup's constructor; patching it means reimplementing that constructor. Instead, an outside un-minimize is treated as intent: pick a window from workspace 2 via Alt+Tab, the dash or a notification, and that monitor switches to workspace 2 and takes you there. Better behaviour than hiding it, at none of the risk. Only its order is touched, by re-sorting the items the popup already built just before it shows.
 
 **A panel menu for switching a monitor you are not on.** The indicator used to be its own panel button with a dropdown. It was dropped when the indicator moved into the Activities button: a second panel button is the most obvious tell that an extension is installed, and the shortcuts already cover the monitor you are working on. Switching a monitor you are *not* focused on is the only thing lost, and it is rare enough not to earn back the UI.
 
