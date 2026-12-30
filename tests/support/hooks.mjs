@@ -38,14 +38,14 @@ function exportsBySpecifier() {
 
 const EXPORTS = exportsBySpecifier();
 
-export async function resolve(specifier, context, next) {
+export function resolve(specifier, context, next) {
     if (SHELL_SPECIFIER.test(specifier))
         return { url: PREFIX + specifier, shortCircuit: true };
 
     return next(specifier, context);
 }
 
-export async function load(url, context, next) {
+export function load(url, context, next) {
     if (!url.startsWith(PREFIX))
         return next(url, context);
 
