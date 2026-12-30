@@ -477,6 +477,12 @@ Three things that cost time if you do not know them:
 
 **A panel menu for switching a monitor you are not on.** The indicator used to be its own panel button with a dropdown. It was dropped when the indicator moved into the Activities button: a second panel button is the most obvious tell that an extension is installed, and the shortcuts already cover the monitor you are working on. Switching a monitor you are *not* focused on is the only thing lost, and it is rare enough not to earn back the UI.
 
+## Support
+
+Workspace Islands is free and open source. If it is useful to you, you can support its development:
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/hletuXGJmn)
+
 ## License
 
 GPL-2.0-or-later
